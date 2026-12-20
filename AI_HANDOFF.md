@@ -2,6 +2,12 @@
 
 更新日期：2026-10-27。
 
+**Android 增补（2026-11-21）**：APK 更新至 1.1.0 / versionCode 2，同步了扩展 3.3 的独立排版、书签摘录、目录搜索定位、下载断点和缓存版本校验，保留原书架及阅读器。入口与实现边界见 [Android 1.1 说明](docs/android-1.1-reading-upgrade.md)。`ReadingTools.kt` 为纯逻辑，`ReaderBookmarkUi.kt` 为辅助界面，`OnlineDownloads.kt` 为应用进程内下载管理；不是前台保活服务。旧全局设置保留，本书排版默认关闭。
+
+**后续增补（2026-11-21）**：Firefox 扩展更新至 3.3.0，参考 Wenku8_Flutter 加入独立排版、书签摘录、目录虚拟列表与搜索定位、下载断点恢复及缓存清理版本校验。说明见 [WENKU8_IMPROVEMENTS.md](firefox-reader/WENKU8_IMPROVEMENTS.md)。本次仅修改扩展，不把这些功能当作已经接入 Kotlin APK。
+
+**后续增补（2026-11-19）**：当前另有独立 Firefox 扩展 `firefox-reader/`，已移植五种书架和文本阅读器。最新 3.2.0 参考 legado-ios 补齐声明式书源四阶段接口、请求参数、XPath、目录和正文分页；接口与限制见 [SOURCE_API.md](firefox-reader/SOURCE_API.md)，验证见 [扩展验证记录](firefox-reader/VALIDATION.md)。本次未修改 Kotlin / Python MCP 的书源引擎。以下正文为早期 Android 交接记录，不应据此否认扩展子项目的存在。
+
 这是已有的 **Kotlin 原生 Android 阅读器**，用户会把本工程交给网页版 AI 继续完善。“网页版 AI”指接收源码的助手，程序本身仍是 Android 应用。请先读本文，再读 README.md、VALIDATION.md 和源码，依据用户后续要求继续修改。
 
 ## 当前工程

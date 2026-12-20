@@ -1,0 +1,329 @@
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+body {
+  margin: 0;
+  background: #080913;
+  color: #fff9e9;
+  user-select: none;
+  font:
+    14px "Microsoft YaHei",
+    sans-serif;
+  overflow: hidden;
+  touch-action: none;
+}
+button {
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  background: none;
+}
+button:hover {
+  filter: brightness(1.25);
+  background-color: #bda67526;
+}
+button:active {
+  transform: scale(0.95);
+}
+[hidden] {
+  display: none !important;
+}
+#stage,
+canvas,
+#tour {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+#stage {
+  overflow: hidden;
+  cursor: grab;
+}
+#stage:active {
+  cursor: grabbing;
+}
+#tools {
+  position: absolute;
+  bottom: 4%;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  white-space: nowrap;
+}
+#tools button {
+  min-width: 44px;
+  height: 44px;
+  font: 26px Georgia;
+  border-radius: 50%;
+  background: #0809106e;
+  border: 1px solid #fff3;
+  backdrop-filter: blur(14px);
+}
+#tools #caption {
+  border-radius: 28px;
+  font:
+    13px "Microsoft YaHei",
+    sans-serif;
+  letter-spacing: 0.1em;
+  padding: 0 18px;
+  max-width: 56vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#tour {
+  background: #05081352;
+  display: grid;
+  align-items: end;
+  justify-items: center;
+  padding: 20px 15px 6vh;
+  z-index: 5;
+}
+#tour section {
+  background: #111827ee;
+  backdrop-filter: blur(24px);
+  border: 1px solid #e5eaf930;
+  color: #fcf8ed;
+  border-radius: 24px;
+  width: min(390px, 100%);
+  padding: 22px 26px;
+  box-shadow: 0 22px 70px #0005;
+}
+#tour small {
+  letter-spacing: 3px;
+  color: #f2d8a9;
+}
+#tour h2 {
+  font: 600 22px serif;
+  margin: 14px 0 8px;
+}
+#tour p {
+  color: #d2d7e5;
+  line-height: 1.7;
+  margin: 0 0 18px;
+  min-height: 3.4em;
+}
+footer {
+  display: flex;
+  justify-content: space-between;
+}
+footer button {
+  padding: 11px 16px;
+  border-radius: 42px;
+}
+#advance {
+  background: #f4e5c7;
+  color: #201709;
+  min-width: 100px;
+}
+#demo {
+  height: 70px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  perspective: 200px;
+  gap: 9px;
+}
+#demo i {
+  background: linear-gradient(130deg, #fff4ce, #b5864b);
+  border: 1px solid #ffe8b8;
+  box-shadow: 0 4px 14px #0009;
+  width: 29px;
+  height: 42px;
+  border-radius: 3px;
+  animation: lesson 2s infinite both;
+}
+#demo i:nth-child(2) {
+  animation-delay: 0.19s;
+}
+#demo i:last-child {
+  animation-delay: 0.38s;
+}
+#demo.turn i {
+  transform-origin: 50% 50% -40px;
+  --gesture: rotateY(-65deg);
+}
+#demo.fly i {
+  --gesture: translateZ(75px) rotateZ(18deg);
+}
+#demo.drag i {
+  --gesture: translateY(-18px) rotate(14deg);
+}
+#demo.star i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 0 16px #7baaff;
+  --gesture: scale(2.5) translateY(-4px);
+}
+#demo.tap i {
+  --gesture: scale(0.72);
+}
+@keyframes lesson {
+  45% {
+    transform: var(--gesture);
+    filter: brightness(1.7);
+  }
+}
+.minimal {
+  color: #253441;
+  background: #d5d7d4;
+}
+.minimal #stage {
+  background:
+    repeating-linear-gradient(88deg, #64605003 1px, transparent 4px),
+    radial-gradient(ellipse at 30% 22%, #f6f4ee, #c8cbc8 88%);
+}
+.minimal #tools button {
+  color: #333b40;
+  background: #ffffffb0;
+  border-color: #20252520;
+}
+.paper {
+  position: absolute;
+  left: 50%;
+  top: 51%;
+  width: min(74vw, 47vh, 420px);
+  aspect-ratio: 0.72;
+  background: linear-gradient(120deg, #fffef9, #f9f6eb);
+  box-shadow:
+    0 1px 3px #37250a33,
+    5px 10px 26px #37250a29;
+  padding: 7% 8%;
+  padding: min(6vw, 4vh, 36px);
+  border-radius: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 1.7vh;
+  transform-origin: center;
+  will-change: transform;
+  pointer-events: none;
+}
+.paper:before {
+  content: "";
+  position: absolute;
+  top: -8px;
+  right: 12%;
+  border: 3px solid #978d77;
+  border-top-color: #e0dacf;
+  border-radius: 16px;
+  width: 12px;
+  height: 50px;
+  box-shadow: 2px 2px 2px #0003;
+}
+.paper small {
+  font: 11px monospace;
+  letter-spacing: 2px;
+  color: #916141;
+  border-bottom: 2px solid #30404c;
+  padding-bottom: 10px;
+}
+.paper strong {
+  font: 600 clamp(18px, min(6vw, 4vh), 35px) / 1.4 serif;
+  max-height: 4.2em;
+  overflow: hidden;
+}
+.paper em {
+  font: 13px serif;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.paper .print {
+  flex: 1;
+  min-height: 0;
+  background: repeating-linear-gradient(#4b504e20 0 1px, transparent 1px 24px);
+  position: relative;
+}
+.paper img,
+.seal {
+  height: 88%;
+  max-width: 62%;
+  position: absolute;
+  right: 4%;
+  top: 4%;
+  transform: rotate(5deg);
+  box-shadow: 1px 3px 5px #272a2e28;
+}
+.seal {
+  height: auto;
+  border: 3px double #a53d31b0;
+  color: #a53d31c9;
+  padding: 0.32em;
+  writing-mode: vertical-rl;
+  font: bold clamp(20px, 4vh, 40px) serif;
+  transform: rotate(-9deg);
+}
+.paper .foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid #18232788;
+  padding-top: 8px;
+  font: 12px monospace;
+}
+.paper button {
+  pointer-events: auto;
+  font: bold 21px sans-serif;
+  width: 44px;
+  height: 38px;
+}
+@media (max-height: 590px) {
+  .paper {
+    width: 40vh;
+    gap: 6px;
+    padding: 12px;
+  }
+  .paper .foot {
+    padding: 0;
+  }
+  .paper strong {
+    font-size: 16px;
+  }
+  #tour section {
+    padding: 14px;
+  }
+  #demo {
+    height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #demo i {
+    animation: none;
+  }
+}
+
+.record {
+  position: absolute;
+  inset: 0 58% 0 0;
+  white-space: pre-line;
+  font:
+    12px/24px "Microsoft YaHei",
+    sans-serif;
+  color: #465462;
+  overflow: hidden;
+}
+.paper img {
+  max-width: 50%;
+  object-fit: contain;
+  height: auto;
+  max-height: 90%;
+}
+body:not([class]) #tools {
+  visibility: hidden;
+}
+body:not([class]) #stage::before {
+  content: "觅  览";
+  position: absolute;
+  left: 50%;
+  top: 47%;
+  transform: translate(-50%, -50%);
+  color: #d6c19f;
+  font: 22px serif;
+  letter-spacing: 0.3em;
+}

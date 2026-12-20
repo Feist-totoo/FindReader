@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <title>觅览 · 书架</title>
+    <link rel="stylesheet" href="library.css" />
+  </head>
+  <body data-style="cloud">
+    <main id="stage">
+      <div id="books" tabindex="0" aria-label="书架"></div>
+    </main>
+    <header class="shelf-island">
+      <h1 id="style-title">云端</h1>
+      <span id="count">0 本</span
+      ><button id="style-toggle" aria-label="书架风格">
+        <i class="icon grid"></i></button
+      ><button id="add-toggle" aria-label="添加书籍">
+        <i class="icon add"></i>
+      </button>
+    </header>
+    <button id="search-toggle" aria-label="搜索书架">
+      <i class="icon search"></i>
+    </button>
+    <footer id="shelf-footer" hidden>
+      <button id="shelf-prev" aria-label="上一架">‹</button
+      ><span id="shelf-page"></span
+      ><button id="shelf-next" aria-label="下一架">›</button>
+    </footer>
+    <section id="capture" hidden>
+      <div>
+        <small>当前网页</small><strong id="capture-title"></strong>
+        <p id="capture-error" hidden></p>
+      </div>
+      <div class="capture-actions">
+        <button id="capture-read">阅读</button
+        ><button id="capture-add" class="primary">入架</button
+        ><button id="capture-close" aria-label="收起当前网页">×</button>
+      </div>
+    </section>
+    <div id="notice" role="status" hidden></div>
+    <dialog id="search-panel">
+      <div class="search-row">
+        <input
+          id="search"
+          type="search"
+          placeholder="搜索书名"
+          aria-label="搜索书架"
+        /><span id="search-count"></span
+        ><button id="search-close" aria-label="关闭搜索">×</button>
+      </div>
+      <div id="search-results"></div>
+    </dialog>
+    <dialog id="styles">
+      <div class="style-grid">
+        <button data-style="antique">古朴</button
+        ><button data-style="minimal">简约</button
+        ><button data-style="gallery">收藏馆</button
+        ><button data-style="cloud">云端</button
+        ><button data-style="galaxy">星河</button>
+      </div>
+    </dialog>
+    <dialog id="add">
+      <div class="sheet-head">
+        <h2>添加</h2>
+        <button data-close aria-label="关闭">×</button>
+      </div>
+      <button id="local-import" class="menu-item">
+        本地书籍 <small>TXT · EPUB · ZIP</small></button
+      ><button id="source-open" class="menu-item">
+        书源搜索 <small>导入 JSON 书源</small>
+      </button>
+      <p class="hint">
+        在小说网页中打开此扩展，即可阅读或加入书架。一次选取最多 9 本，或一个
+        ZIP。
+      </p>
+      <input id="files" type="file" accept=".txt,.epub,.zip" multiple hidden />
+      <div id="import-status" role="status"></div>
+    </dialog>
+    <dialog id="manage">
+      <div class="sheet-head">
+        <h2 id="manage-title">书籍</h2>
+        <button data-close aria-label="关闭">×</button>
+      </div>
+      <button id="book-read" class="menu-item">继续阅读</button
+      ><label class="field">书名<input id="book-name" maxlength="160" /></label
+      ><button id="rename" class="menu-item">保存书名</button
+      ><button id="cover-pick" class="menu-item">更换封面</button
+      ><input
+        id="cover-file"
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        hidden
+      /><button id="download" class="menu-item">下载全书</button
+      ><button id="cancel-download" class="menu-item">暂停下载</button>
+      <p id="download-status" role="status"></p>
+      <button id="clear-cache" class="menu-item">清除正文缓存</button
+      ><button id="remove" class="menu-item danger">移出书架</button>
+    </dialog>
+    <dialog id="sources">
+      <div class="sheet-head">
+        <h2>书源</h2>
+        <button data-close aria-label="关闭">×</button>
+      </div>
+      <div class="source-toolbar">
+        <button id="source-import">导入 JSON</button
+        ><select id="source-select" aria-label="选择书源"></select>
+      </div>
+      <input
+        id="source-file"
+        type="file"
+        accept=".json,application/json"
+        hidden
+      />
+      <p id="source-diagnostics" role="status"></p>
+      <form id="source-search">
+        <input id="source-keyword" placeholder="书名或作者" required /><button
+          type="submit"
+        >
+          搜索
+        </button>
+      </form>
+      <div id="source-results"></div>
+      <button id="source-more" hidden>更多结果</button>
+    </dialog>
+    <dialog id="detail">
+      <div class="sheet-head">
+        <h2 id="detail-title">详情</h2>
+        <button data-close aria-label="关闭">×</button>
+      </div>
+      <p id="detail-author"></p>
+      <p id="detail-description"></p>
+      <div class="detail-actions">
+        <button id="detail-read" class="primary">开始阅读</button
+        ><button id="detail-add">加入书架</button
+        ><button id="detail-original">原网页</button>
+      </div>
+      <div id="detail-chapters"></div>
+    </dialog>
+    <script src="vendor/fflate.js"></script>
+    <script src="library-store.js"></script>
+    <script src="client.js"></script>
+    <script src="importer.js"></script>
+    <script src="native-geometry.js"></script>
+    <script src="native-shelf.js"></script>
+    <script src="source-format.js"></script>
+    <script src="library.js"></script>
+  </body>
+</html>

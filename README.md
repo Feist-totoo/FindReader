@@ -1,112 +1,62 @@
-# 觅览阅读器 (FindReader) · Android
+# 觅览阅读器 · FindReader
 
-<div align="center">
-  <img src="art/阅读Logo_透明Logo.png" width="128" height="128" alt="FindReader Logo" />
-  <h3>纯粹 · 优雅 · 沉浸的原生 Android 小说阅读器</h3>
-  <p>纯 Kotlin 原生实现（非 WebView 包装）· 独创 ReadingAnchor 定位算法 · 5 款艺术沉浸书架</p>
+一个书库，五种书架。支持 Android 和 Windows x64，另有独立的 Firefox 安卓阅读扩展。
 
-  <p>
-    <a href="https://github.com/Feist-totoo/FindReader/releases/latest"><img src="https://img.shields.io/github/v/release/Feist-totoo/FindReader?color=blue&label=Latest%20Release" alt="Latest Release" /></a>
-    <img src="https://img.shields.io/badge/Platform-Android_7.0+_(API_24+)-brightgreen.svg" alt="Platform" />
-    <img src="https://img.shields.io/badge/Kotlin-1.9+-blue.svg" alt="Kotlin" />
-    <img src="https://img.shields.io/badge/Target_SDK-34-orange.svg" alt="Target SDK" />
-    <img src="https://img.shields.io/badge/Privacy-100%25_Offline-success.svg" alt="Privacy" />
-  </p>
+[![最新版本](https://img.shields.io/github/v/release/Feist-totoo/FindReader?color=14786e&label=Release)](https://github.com/Feist-totoo/FindReader/releases/latest)　[Android 7.0+ 下载](https://github.com/Feist-totoo/FindReader/releases/download/v1.3.2/FindReader-v1.3.2.apk)　·　[Windows x64 下载](https://github.com/Feist-totoo/FindReader/releases/download/v1.3.2/FindReader-v1.3.2-Windows-x64.zip)　·　[更新说明与校验值](https://github.com/Feist-totoo/FindReader/releases/tag/v1.3.2)
 
-  <p>
-    👉 <a href="https://github.com/Feist-totoo/FindReader/releases/download/v1.0.0/FindReader-v1.0.0.apk"><strong>[ 点击直接下载最新 APK 安装包 (FindReader-v1.0.0.apk) ]</strong></a> 👈
-  </p>
-</div>
+[![觅览 v1.3.2 · 点击下载 Android 真机演示](art/FindReader-v1.3.2.jpg)](https://github.com/Feist-totoo/FindReader/releases/download/v1.3.2/FindReader-v1.3.2-Demo.mp4)
 
----
+[下载 73 秒真机演示](https://github.com/Feist-totoo/FindReader/releases/download/v1.3.2/FindReader-v1.3.2-Demo.mp4) · [查看六座书阁](docs/1.3.2-六座书阁.md)
 
-## 核心特性 (Features)
+## 安装 v1.3.2
 
-### 1. 独创 ReadingAnchor 锚定算法
-> **痛点**：传统阅读器在调大字号、调整间距或翻转屏幕后，常常“找不到刚刚读到哪里”。
+- **Android**　APK 沿用 GitHub v1.0.0 的调试签名和包名 `com.quark.reader`，版本代码为 9，可直接覆盖安装。书架使用本地 WebView 资源，正文使用 Kotlin 原生视图。
+- **Windows x64**　完整解压 ZIP 后启动 `FindReader/FindReader.exe`。便携版未做代码签名。可拖入书籍，按 Ctrl+O 导入，Ctrl+F 搜索，Page Up 和 Page Down 翻页。
+- 两端书库和阅读进度各自保存。Windows 版主打本地阅读，联网书源和章节下载由 Android 版提供。
 
-- **前三行基准锚定**：在调节字号（12 档）、行间距（5 档）、段间距（小/中/大）、页边距（窄/标准/宽）、切换字体或更换阅读背景时，严格以当前可视画面**最上面三行文字**计算锚点偏移量，秒级复原视线焦点。
-- **无感恢复**：进度精确记录到章节、章内比例与 `charOffset`，重启或后台切回 100% 还原阅读位置。
+## 选一座书架
 
-### 2. 三大阅读与翻页模式
-- **上下滚动**：章节无缝衔接，前后动态加载/释放文本块，内存占用平稳极低。
-- **横向分页（从左往右）**：经典现代电子书滑动体验，平滑手势跟手。
-- **古籍排版（从右往左）**：日漫与古籍翻阅习惯，右滑/点左侧翻至下一页。
+首次进入默认打开 CLI。每种书架都有可跳过的分步演示，Android 在风格菜单中重播，Windows 按 F1 重播。
 
-### 3. 五款艺术沉浸书架
-书架不仅仅是列表，更是一间属于自己的精神居所：
+| 风格 | 试一试 |
+| --- | --- |
+| **CLI** | 输入书名筛选，输入 `open 3` 打开第 3 号书，输入 `help` 查看命令。 |
+| **书阁** | 上下滑动穿过破碎、重组的书架，点架号直达长安、佛罗伦萨、伊斯法罕、京都、亚历山大或雅典。 |
+| **简约** | 长按移动书卡，双指缩放桌面。上划丢出顶层书卡，下划取回，也可以拖入右侧抽屉归档。 |
+| **收藏馆** | 在独立展柜间每次转身 90°，点书或说明牌阅读。 |
+| **星空** | 拖动探索以广州夏夜为参考的星空，越过水面看另一半天球。选中星座后，点亮的星辰会显示书名。 |
 
-| 书架风格 | 视觉与交互设计 |
-|:---|:---|
-| **🪵 古朴 · 藏書閣** | 红木书柜、两层七卷陈列；翻架时书柜优雅转身，古典宁静。 |
-| **📁 简约 · 档案馆** | 未选中的书斜插在底部收纳槽中，选中书目平滑升至中央，如调取卷宗。 |
-| **🏛️ 收藏馆 · 展覽廳** | 第一人称 360° 透视环视展柜；天顶聚光灯射下，展品自转，双向阻尼回弹。 |
-| **☁️ 云端 · 云书房** | 书籍卧于云间，随着翻架天色按 `白日 → 黄昏 → 夜晚 → 清晨` 实时昼夜流转。 |
-| **🌌 星海 · 星图** | 类似 Star Walk 的天球仰望视角，环顾 30°–70° 天球环带；内置 100 套预置七星艺术星座，每颗星对应一本藏书，满载微光流移。 |
+![六座书阁实景对照](art/validation-1.3.2/six.jpg)
 
-### 4. 纯粹高效的文本检索与解析引擎
-- **记事本式查找栏**：顶部呼出极简检索条，跨章节循环查找，匹配词黄色高亮并平滑定位跳转。
-- **智能编码探测与毫秒级索引**：自动识别 `UTF-8`、`UTF-16`、`GB18030`、`GBK` 等编码格式，提取零误差章节字节偏移缓存（`files/cache/<id>.json`），数十兆大部头秒开不卡顿。
-- **EPUB 原生解析**：解构 container → OPF → spine/nav 体系，解析元数据与章节文本。
+## 导入与阅读
 
-### 5. 主题与 DIY 皮肤拓展
-- 内置 9 种精修阅读主题：纸白、米黄、青草绿、樱花粉、高级灰、羊皮纸、沙丘、星空夜幕等。
-- **自定义主题皮肤包（.zip）**：支持导入自定义皮肤压缩包（内含 `theme.json` 色板、`bg.png` 阅读底图、`bar.png` 顶底栏贴图及专属 `font.ttf` 字体）。
+- **本地导入**　一次选取最多 9 本 TXT 或 EPUB，或选一个 ZIP 一并导入。大 TXT 建议直接导入。Android 分块探测编码、增量解码并写入索引，按字节偏移读取。Windows 分段写入 IndexedDB。[大文件测试记录](docs/1.2.0-双端测试.md)
+- **联网书源**　Android 支持导入多书源 JSON、搜索和预览。主动加入书架后再保存书目，按章缓存或选择离线下载。[书源格式](docs/source-format.md) · [书源工作台 MCP](tools/source-mcp/README.md)
+- **阅读定位**　支持连续滚动、左右分页、反向翻页、全文查找和书签摘录。Android 用 ReadingAnchor 记录原文位置，续读、切换日夜模式或改变字号时保留阅读位置。
+- **排版**　可为单本书设置字体、字号、行距和背景。Android 支持导入包含 `theme.json`、背景和字体的 ZIP 主题包。
 
-### 6. 100% 本地优先与隐私安全
-- **零网络权限**：不申请 `INTERNET` 权限，不收集任何日志或用户信息，所有书目与进度均完整保存在设备本地沙盒中。
+## 从源码运行
 
----
+### Android
 
-## 工程目录结构
+准备 JDK 17、Android SDK 34，使用 Android Studio 打开项目，或在项目根目录运行以下命令。Windows 可将 `./gradlew` 换成 `.\gradlew.bat`。
 
-```
-FindReader/
-├── app/src/main/
-│   ├── java/com/quark/reader/
-│   │   ├── MainActivity.kt        # 书架主控（古朴 / 简约 / 收藏馆模式）
-│   │   ├── ReaderActivity.kt      # 阅读器主控（菜单、记事本查找、翻页调度）
-│   │   ├── ScrollReaderView.kt    # 上下连续滚动阅读视图（支持 ReadingAnchor 锚定）
-│   │   ├── PagedView.kt           # 左右分页阅读视图（支持 LTR / RTL 双向翻页）
-│   │   ├── Books.kt               # TXT 编码探测、精确章节索引缓存(v2)、全文查找
-│   │   ├── Prefs.kt               # SharedPreferences 进度与设置存储
-│   │   ├── ThemeSpec.kt           # 内置 9 套配色规范与 ZIP 皮肤解析器
-│   │   ├── Ui.kt                  # ReadingAnchor 算法 / 标题加粗 / 段落间距 Span
-│   │   ├── CloudShelfView.kt      # 云端书架与昼夜流转光影
-│   │   ├── GalaxyShelfView.kt     # 星海星座书籍卡片与导航
-│   │   ├── HemisphereSkyView.kt   # 天球投影与三维视角漫游
-│   │   ├── ConstellationField.kt  # 30°–70° 环带星座球面距离与防重叠排布
-│   │   └── BookSearchPanel.kt     # 书架书名检索面板
-│   ├── assets/
-│   │   ├── constellations.json    # 100 款预存艺术星座点阵数据
-│   │   └── welcome.txt            # 内置新手说明书（以书本形式呈现）
-│   └── res/                       # 原生布局、全套矢量/位图资源与主题样式
-├── art/                           # 高清设计原图、透明 Logo 与各尺寸图标
-├── build.gradle.kts               # 项目根构建脚本
-├── settings.gradle.kts            # 项目模块配置
-└── gradle/                        # Gradle Wrapper
-```
-
----
-
-## 编译与运行 (Build & Run)
-
-### 前置要求
-- **JDK 17**
-- **Android SDK**（API 34, Build Tools 34.0.0）
-- **Android Studio** Hedgehog (2023.1.1) 或更新版本
-
-### 命令行编译
-```bash
-# 克隆仓库
-git clone git@github.com:Feist-totoo/FindReader.git
+```sh
+git clone https://github.com/Feist-totoo/FindReader.git
 cd FindReader
-
-# 运行单元测试
-./gradlew testDebugUnitTest
-
-# 编译 Debug APK
-./gradlew assembleDebug
-
-# 生成的 APK 位于：app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
+
+输出文件为 `app/build/outputs/apk/debug/app-debug.apk`。自行构建会使用本机调试签名。
+
+### Windows x64
+
+准备 Node.js 和 Electron 45.7.0 的 Windows x64 运行时压缩包。在项目根目录用 PowerShell 运行以下命令，将运行时路径换成本机文件路径。
+
+```powershell
+npm ci --prefix desktop
+node --test "desktop/*.test.mjs"
+.\desktop\pack.ps1 -Runtime "C:\Downloads\electron-v45.7.0-win32-x64.zip"
+```
+
+[共享书架资源](app/src/main/assets/atlas) · [Android 阅读器](app/src/main/java/com/quark/reader) · [Windows 客户端](desktop) · [Firefox 安卓扩展 v3.3.0](firefox-reader/README.md)

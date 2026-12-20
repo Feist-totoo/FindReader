@@ -231,7 +231,6 @@ class SkinBackgroundDrawable(
  * - `"carousel"`：全息/画卷中央聚焦抽卡（中央立体放大展示 + 底部缩略卡轨 + 左右切换）
  * - `"grid"`：艺术画廊/陈列墙网格（每页 6 本精致画框陈列 + 顶部聚光光晕 + 横滑翻架）
  * - `"gallery"`：第一人称 3D 展厅（复用收藏馆 90° 透视相机）
- * - `"cloud"`：天际漂浮云架（复用云端多架循环天色）
  * - `"galaxy"`：天球星座漫游（复用星海 30°–70° 环带）
  */
 data class CustomShelfSpec(
@@ -239,7 +238,7 @@ data class CustomShelfSpec(
     val name: String,                  // 书架风格名称（顶部悬浮岛最多展示前 3 个字符）
     val author: String = "DIY 用户",
     val description: String = "",
-    val layoutMode: String = "cabinet", // cabinet | carousel | grid | gallery | cloud | galaxy
+    val layoutMode: String = "cabinet", // cabinet | carousel | grid | gallery | galaxy
     val bgColor: Int = 0xFF1E2430.toInt(),
     val bgGradient: IntArray = intArrayOf(0xFF1E2430.toInt(), 0xFF12161F.toInt()),
     val bgImagePath: String? = null,
@@ -435,7 +434,7 @@ object CustomThemeManager {
         val desc = shelfObj.optString("description", root.optString("description", ""))
         val layoutMode = shelfObj.optString("layoutMode", shelfObj.optString("layout", "cabinet"))
             .lowercase()
-            .let { if (it in setOf("cabinet", "carousel", "grid", "gallery", "cloud", "galaxy")) it else "cabinet" }
+            .let { if (it in setOf("cabinet", "carousel", "grid", "gallery", "galaxy")) it else "cabinet" }
 
         val bgColor = parseColorSafe(colors.optString("bg", colors.optString("bgColor")), 0xFF232B38.toInt())
         val gradArr = colors.optJSONArray("bgGradient") ?: shelfObj.optJSONArray("bgGradient")
@@ -768,7 +767,7 @@ object CustomThemeManager {
         }
         prefs.saveCustomShelfList(updated)
         if (prefs.shelfTheme == shelfId) {
-            prefs.shelfTheme = "cloud"
+            prefs.shelfTheme = ShelfTheme.DEFAULT_KEY
         }
         ShelfTheme.refreshCustomShelves(ctx)
     }
@@ -812,7 +811,7 @@ object CustomThemeManager {
     }
 }
 
-/** 书架主题（内置 5 种：古朴/简约/收藏馆/云端/星河 + 自定义扩展书架风格） */
+/** 书架主题（内置 4 种：书阁/简约/收藏馆/星空 + 自定义扩展书架风格） */
 data class ShelfTheme(
     val key: String, val name: String,
     val bg: IntArray?, val bgColor: Int, val fg: Int, val serif: Boolean,
@@ -820,6 +819,11 @@ data class ShelfTheme(
     val popBg: Int, val itemBg: Int, val cancelColor: Int,
 ) {
     companion object {
+        const val DEFAULT_KEY = "cli"
+
+        fun initialKey(saved: String?): String =
+            saved?.takeUnless { it.isBlank() || it == "cloud" } ?: DEFAULT_KEY
+
         @Volatile
         private var customShelves: Map<String, CustomShelfSpec> = emptyMap()
 
@@ -832,7 +836,7 @@ data class ShelfTheme(
         fun customOf(key: String): CustomShelfSpec? = customShelves[key]
 
         fun builtIn(): List<ShelfTheme> = listOf(
-            ShelfTheme("antique", "古朴",
+            ShelfTheme("antique", "书阁",
                 intArrayOf(0xFFE8D9BC.toInt(), 0xFFDECBA3.toInt(), 0xFFD3BC8E.toInt()),
                 0xFFE8D9BC.toInt(), 0xFF4A3820.toInt(), true,
                 0xFFB99C6B.toInt(), 1, intArrayOf(0xFF8C6A3F.toInt(), 0xFF6B4E2A.toInt(), 0xFF4E3820.toInt()),
@@ -846,19 +850,20 @@ data class ShelfTheme(
                 0xFF41231F.toInt(), 0xFFEFD9A7.toInt(), true,
                 0xFFC9A25E.toInt(), 2, intArrayOf(0xFF7B5B33.toInt(), 0xFF54391E.toInt(), 0xFF382512.toInt()),
                 0xFF4E2A24.toInt(), 0xFF6A3A32.toInt(), 0xFFB99C6B.toInt()),
-            ShelfTheme("cloud", "云端",
-                intArrayOf(0xFFBBD9F7.toInt(), 0xFFD6E9FA.toInt(), 0xFFEDF5FD.toInt()),
-                0xFFBBD9F7.toInt(), 0xFF33506B.toInt(), false,
-                null, 0, intArrayOf(0xFF7FB3EE.toInt(), 0xFF4C86CF.toInt(), 0xFF3568A8.toInt()),
-                0xFFFFFFFF.toInt(), 0xFFE9F1F9.toInt(), 0xFF7FA3C4.toInt()),
-            ShelfTheme("galaxy", "星河",
+            ShelfTheme("galaxy", "星空",
                 intArrayOf(0xFF0B0E23.toInt(), 0xFF141A3C.toInt(), 0xFF22194A.toInt()),
                 0xFF0B0E23.toInt(), 0xFFD9E0F5.toInt(), false,
                 0x40A0B4FF.toInt(), 1, intArrayOf(0xFF5E6FB8.toInt(), 0xFF3A4488.toInt(), 0xFF28305E.toInt()),
                 0xFF1A2144.toInt(), 0xFF2A3260.toInt(), 0xFF7C89C4.toInt()),
+            ShelfTheme("cli", "CLI", null,
+                0xFF080F10.toInt(), 0xFF80F5BD.toInt(), false,
+                0xFF314940.toInt(), 1, intArrayOf(0xFF163932.toInt(), 0xFF102521.toInt(), 0xFF182929.toInt()),
+                0xFF0D1918.toInt(), 0xFF122C26.toInt(), 0xFF80F5BD.toInt()),
         )
 
         fun all(): List<ShelfTheme> = builtIn()
-        fun of(key: String): ShelfTheme = builtIn().find { it.key == key } ?: builtIn()[3]
+        fun of(key: String): ShelfTheme = builtIn().let { themes ->
+            themes.find { it.key == key } ?: themes.first { it.key == DEFAULT_KEY }
+        }
     }
 }

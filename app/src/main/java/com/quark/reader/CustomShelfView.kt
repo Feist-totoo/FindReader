@@ -15,7 +15,7 @@ import kotlin.random.Random
 
 /**
  * 自定义书架风格渲染容器
- * 支持 cabinet (双层宝柜) / carousel (全息聚焦书卡) / grid (扁平书墙) / gallery (3D 展馆) / cloud (云端) / galaxy (星海) 空间架构
+ * 支持 cabinet (双层宝柜) / carousel (全息聚焦书卡) / grid (扁平书墙) / gallery (3D 展馆) / galaxy (星海) 空间架构
  * 附带实时氛围粒子系统 ShelfParticleView
  */
 class CustomShelfView(
@@ -33,7 +33,6 @@ class CustomShelfView(
         // 2. 根据 layoutMode 挂载对应架构
         val content: View = when (spec.layoutMode.lowercase()) {
             "gallery" -> GalleryShelfView(act)
-            "cloud" -> CloudShelfView(act)
             "galaxy" -> GalaxyShelfView(act)
             "carousel" -> MinimalShelfView(act)
             "grid" -> CustomGridShelfView(act, spec)

@@ -1,0 +1,52 @@
+{
+  "manifest_version": 3,
+  "name": "觅览 · 书架与阅读器",
+  "version": "3.3.0",
+  "description": "五种书架、TXT/EPUB/ZIP 导入、网页藏书、离线缓存和自动接续下一页／下一章的完整阅读器。",
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "permissions": ["activeTab", "scripting", "storage"],
+  "background": {
+    "scripts": [
+      "library-store.js",
+      "downloads.js",
+      "navigation.js",
+      "continuation.js",
+      "source-format.js",
+      "source-rules.js",
+      "source-engine.js",
+      "extractor-function.js",
+      "background.js"
+    ]
+  },
+  "action": {
+    "default_title": "打开觅览书架",
+    "default_icon": "icon.svg"
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+R"
+      },
+      "description": "用觅览阅读当前网页（桌面快捷键）"
+    }
+  },
+  "icons": {
+    "48": "icon.svg",
+    "96": "icon.svg"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "findreader-reader@feist-totoo.local",
+      "strict_min_version": "142.0",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
+    },
+    "gecko_android": {
+      "strict_min_version": "142.0"
+    }
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'self' https: http:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data: blob:"
+  }
+}

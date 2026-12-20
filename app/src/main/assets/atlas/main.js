@@ -1,0 +1,397 @@
+import { terminal } from "./terminal.js";
+import { rooms } from "./rooms.js";
+import { sky } from "./sky.js";
+import { papers, paperHold, holdMs } from "./papers.js";
+const $ = (s) => document.querySelector(s),
+  stage = $("#stage"),
+  tour = $("#tour"),
+  caption = $("#caption");
+let books = [],
+  mode,
+  scene,
+  paused = false,
+  latest = "",
+  frame = 0,
+  down,
+  timer,
+  interval,
+  slide,
+  pointer;
+const pc = !window.NativeShelf;
+const quiet = $("#quiet");
+function hideControls(hidden) {
+  document.documentElement.classList.toggle("quiet", hidden);
+  const text = hidden ? "显示书架按钮" : "隐藏书架按钮";
+  quiet.title = text;
+  quiet.setAttribute("aria-label", text);
+  quiet.setAttribute("aria-pressed", String(hidden));
+  window.NativeShelf?.controls?.(hidden);
+  scene?.resize?.();
+  if (hidden) scene?.closePanel?.();
+}
+quiet.onclick = () => {
+  hideControls(!document.documentElement.classList.contains("quiet"));
+  quiet.blur();
+};
+const lessons = {
+  antique: [
+    "书阁",
+    ["穿过书阁", "上下或左右滑动换架。点下方架号，直接选架。", "fly"],
+    ["取一本书", "轻点书封阅读，长按管理。", "tap"],
+  ],
+  minimal: [
+    "简约",
+    ["翻阅档案", "上划看下一本，下划找回上一本。", "drag"],
+    [
+      "铺开桌面",
+      "双指缩放，拖动空白处平移。按住任意纸张摆放，轻点露出的纸张阅读。",
+      "fly",
+    ],
+    [
+      "归档",
+      "从右缘向左拉开抽屉。把纸张拖到右边归档，点抽屉内的箭头取回。",
+      "drag",
+    ],
+  ],
+  gallery: [
+    "收藏馆",
+    ["环视展厅", "左右拖动转身，每次转过 90°。", "turn"],
+    ["走近古籍", "点展品或铭牌阅读，长按查看详情。", "tap"],
+  ],
+  cli: [
+    "CLI",
+    ["终端书架", "轻点书名阅读，长按管理。上下滑动翻页。", "tap"],
+    [
+      "命令行",
+      "输入书名筛选，输入编号打开。输入 ls 返回全部书目，help 查看命令。",
+      "drag",
+    ],
+  ],
+  galaxy: [
+    "星空",
+    [
+      "环顾星空",
+      "自由环视，双指缩放。越过水面，看广州夏夜另一侧的星空。",
+      "turn",
+    ],
+    ["进入星座", "点星座看星名。灰点为空，十字星已点亮。", "star"],
+    ["抵达星辰", "点十字星靠近，再点一次阅读。点下方返回。", "fly"],
+  ],
+};
+function guide(n = 1) {
+  slide = n;
+  const steps = lessons[mode],
+    [title, body, gesture] = steps[n];
+  tour.hidden = false;
+  $("#num").textContent =
+    steps[0] + "    /    0" + n + " — 0" + (steps.length - 1);
+  $("#demo").className = gesture;
+  $("#tour h2").textContent = title;
+  $("#tour p").textContent = pc
+    ? body
+        .replace("横滑", "滚轮或方向键")
+        .replace("长按", "右键")
+        .replace("双指", mode === "minimal" ? "Ctrl + 滚轮" : "滚轮")
+        .replace("左右拖动", "方向键或拖动")
+        .replace("上划", "按 ↓ ")
+        .replace("下划", "按 ↑ ")
+    : body;
+  $("#advance").textContent = n === steps.length - 1 ? "开始体验" : "下一页";
+}
+function dismiss() {
+  tour.hidden = true;
+  document.activeElement?.blur();
+  localStorage.setItem("tour-" + mode, "1");
+}
+$("#skip").onclick = dismiss;
+$("#advance").onclick = () =>
+  slide === lessons[mode].length - 1 ? dismiss() : guide(slide + 1);
+function select(i, menu = false) {
+  if (books[i])
+    (window.NativeShelf || window.Desktop).select(books[i].id, menu);
+}
+function label(text) {
+  caption.textContent = text;
+  caption.title = text;
+}
+function resolveStyle(style) {
+  return Object.prototype.hasOwnProperty.call(lessons, style) ? style : "cli";
+}
+function mount(style, list) {
+  style = resolveStyle(style);
+  const version =
+    style +
+    JSON.stringify(list, (key, value) =>
+      style !== "cli" &&
+      style !== "minimal" &&
+      (key === "ci" || key === "ratio")
+        ? undefined
+        : value,
+    );
+  if (version === latest) return;
+  latest = version;
+  const switched = style !== mode;
+  cancel();
+  points.clear();
+  scene?.dispose?.();
+  scene = null;
+  stage.replaceChildren();
+  mode = style;
+  books = list;
+  document.body.className = mode;
+  stage.title = "";
+  const input = {
+    stage,
+    books,
+    select,
+    label,
+    mode,
+    initial: Math.max(
+      0,
+      list.findIndex((b) => b.id === sessionStorage.getItem("last-" + mode)),
+    ),
+  };
+  try {
+    scene = (
+      mode === "cli"
+        ? terminal
+        : mode === "minimal"
+          ? papers
+          : mode === "galaxy"
+            ? sky
+            : rooms
+    )(input);
+    scene.resize();
+    scene.draw(performance.now());
+  } catch (e) {
+    console.error(e);
+    window.NativeShelf?.fallback();
+    if (pc) {
+      scene = papers(input);
+      document.body.className = "minimal";
+      stage.title = "显卡不支持 3D，已启用档案视图";
+    }
+    return;
+  }
+  if (switched) {
+    tour.hidden = true;
+    if (!localStorage.getItem("tour-" + mode)) guide();
+  }
+}
+function tick(t) {
+  requestAnimationFrame(tick);
+  if (!paused && scene && t - frame >= 1000 / 50) {
+    frame = t;
+    scene.draw(t);
+  }
+}
+requestAnimationFrame(tick);
+function cancel() {
+  clearTimeout(timer);
+  clearInterval(interval);
+  if (down) scene?.cancel?.();
+  down = pointer = null;
+}
+function point(e) {
+  return { x: e.clientX, y: e.clientY, t: performance.now() };
+}
+const points = new Map();
+stage.onpointerdown = (e) => {
+  if (mode === "cli" || e.target.closest("button") || e.button !== 0) return;
+  stage.setPointerCapture(e.pointerId);
+  points.set(e.pointerId, point(e));
+  if (points.size > 1) {
+    cancel();
+    return;
+  }
+  down = point(e);
+  down.timeStamp = e.timeStamp;
+  pointer = e.pointerId;
+  down.last = point(e);
+  down.vx = down.vy = 0;
+  scene.start?.(down);
+  timer = setTimeout(() => {
+    if (!down || down.moved) return;
+    down.held = true;
+    if (scene.lift) scene.lift();
+    else scene.tap(down, true);
+  }, holdMs);
+};
+function beginMovement(e) {
+  if (down.moved || Math.hypot(e.clientX - down.x, e.clientY - down.y) <= 7)
+    return;
+  down.moved = true;
+  clearTimeout(timer);
+  if (scene.lift) {
+    const held = paperHold(down, e);
+    if (held !== !!down.held) scene.lift(held);
+    down.held = held;
+  }
+}
+stage.onpointermove = (e) => {
+  if (!points.has(e.pointerId)) return;
+  const p = point(e),
+    prev = points.get(e.pointerId);
+  points.set(e.pointerId, p);
+  if (points.size === 2) {
+    const other = [...points.values()].find((x) => x !== p);
+    const dist = (x) => Math.hypot(other.x - x.x, other.y - x.y);
+    if (scene.pinch) {
+      scene.pinch(
+        (other.x + prev.x) / 2,
+        (other.y + prev.y) / 2,
+        (other.x + p.x) / 2,
+        (other.y + p.y) / 2,
+        dist(p) / Math.max(1, dist(prev)),
+      );
+    } else scene.zoom?.(dist(p) - dist(prev));
+    return;
+  }
+  if (!down || pointer !== e.pointerId) return;
+  const dx = p.x - down.x,
+    dy = p.y - down.y,
+    dt = Math.max(8, p.t - down.last.t);
+  down.vx = 0.35 * down.vx + (0.65 * (p.x - down.last.x)) / dt;
+  down.vy = 0.35 * down.vy + (0.65 * (p.y - down.last.y)) / dt;
+  down.last = p;
+  beginMovement(e);
+  if (down.moved) scene.drag?.(dx, dy, down);
+};
+stage.onlostpointercapture = (e) => {
+  points.delete(e.pointerId);
+  if (e.pointerId === pointer) cancel();
+};
+stage.onpointerup = (e) => {
+  points.delete(e.pointerId);
+  if (!down || pointer !== e.pointerId) return;
+  beginMovement(e);
+  const d = down;
+  down = null;
+  cancel();
+  if (performance.now() - d.last.t > 100) d.vx = d.vy = 0;
+  if (d.moved || d.held) scene.release?.(e.clientX - d.x, e.clientY - d.y, d);
+  else scene.tap(d, false);
+};
+stage.onpointercancel = (e) => {
+  points.delete(e.pointerId);
+  cancel();
+};
+stage.oncontextmenu = (e) => {
+  e.preventDefault();
+  if (pc) scene.tap?.(point(e), true);
+};
+let wheel = 0;
+stage.onwheel = (e) => {
+  e.preventDefault();
+  if (scene.pinch && (e.ctrlKey || e.metaKey))
+    return scene.pinch(
+      e.clientX,
+      e.clientY,
+      e.clientX,
+      e.clientY,
+      Math.exp(-e.deltaY * 0.0025),
+    );
+  if (scene.zoom) return scene.zoom(-e.deltaY * 0.25);
+  if (performance.now() > wheel) {
+    scene.step(Math.sign(e.deltaY || e.deltaX));
+    wheel = performance.now() + 300;
+  }
+};
+for (const [id, dir] of [
+  ["prev", -1],
+  ["next", 1],
+]) {
+  const b = $("#" + id);
+  b.onpointerdown = (e) => {
+    b.setPointerCapture(e.pointerId);
+    scene.step(dir);
+    if (mode === "minimal")
+      timer = setTimeout(
+        () => (interval = setInterval(() => scene.step(dir), 170)),
+        380,
+      );
+  };
+  b.onlostpointercapture = cancel;
+  b.onclick = (e) => {
+    if (!e.detail) scene.step(dir);
+  };
+}
+caption.onclick = () => {
+  caption.blur();
+  scene.enter();
+};
+addEventListener("resize", () => scene?.resize());
+addEventListener("keydown", (e) => {
+  if (
+    e.target.matches("input,textarea,select") ||
+    document.querySelector("dialog[open]") ||
+    !scene
+  )
+    return;
+  if (e.key === "Escape" && tour.hidden) {
+    if (!scene.back?.()) hideControls(false);
+    return;
+  }
+  if (e.key === "Enter" && e.target.closest("button")) return;
+  if (!tour.hidden) {
+    if (e.key === "Escape") dismiss();
+    else if (e.key === "Enter") {
+      e.preventDefault();
+      $("#advance").click();
+    }
+    return;
+  }
+  if (scene.key?.(e)) {
+    e.preventDefault();
+    return;
+  }
+  if (
+    [
+      "ArrowRight",
+      "ArrowDown",
+      "ArrowLeft",
+      "ArrowUp",
+      "PageUp",
+      "PageDown",
+    ].includes(e.key)
+  )
+    scene.step(
+      ["ArrowRight", "ArrowDown", "PageDown"].includes(e.key) ? 1 : -1,
+    );
+  else if (e.key === "Enter") {
+    e.preventDefault();
+    scene.enter(true);
+  } else if (e.key === "Escape") scene.back?.();
+  else if (e.key === "F1") {
+    e.preventDefault();
+    guide();
+  }
+});
+window.atlas = {
+  resolveStyle,
+  mount,
+  guide,
+  back() {
+    if (!tour.hidden) {
+      dismiss();
+      return true;
+    }
+    if (scene?.back?.()) return true;
+    if (document.documentElement.classList.contains("quiet")) {
+      hideControls(false);
+      return true;
+    }
+    return false;
+  },
+  focus(id) {
+    const i = books.findIndex((b) => b.id === id);
+    if (i >= 0) {
+      dismiss();
+      scene.focus(i);
+    }
+  },
+  pause(v) {
+    paused = v;
+  },
+};
+window.dispatchEvent(new Event("atlas-ready"));

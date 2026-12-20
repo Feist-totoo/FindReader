@@ -11,6 +11,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.view.doOnPreDraw
 import kotlin.math.max
 import kotlin.math.min
 
@@ -37,12 +38,18 @@ class ScrollReaderView @JvmOverloads constructor(ctx: Context, attrs: AttributeS
     var onTapCenter: (() -> Unit)? = null
     var tapSideEnabled = false
     var onSideTap: ((Boolean) -> Unit)? = null
+    var onBookmarkPick: ((Int, Int) -> Unit)? = null
 
     private val scrollView = ScrollView(ctx)
     private val container = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
     private var range = 0..0
-    private var metaChapter = -1
     private var positioning = false
+    private data class Position(val anchor: ReadingAnchor, val ratio: Float? = null)
+    private var pendingPosition: Position? = null
+    private var unloadedPosition: Position? = null
+    private var positionScheduled = false
+    private var adjustingRange = false
+    private var rangeAnchor: ReadingAnchor? = null
 
     private var highlightChapter = -1
     private var highlightRange: IntRange? = null
@@ -57,10 +64,12 @@ class ScrollReaderView @JvmOverloads constructor(ctx: Context, attrs: AttributeS
     init {
         scrollView.addView(container, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         addView(scrollView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        container.setPadding(0, 0, 0, 34.dp(ctx))
         scrollView.overScrollMode = ScrollView.OVER_SCROLL_NEVER
         scrollView.isVerticalScrollBarEnabled = false
         scrollView.viewTreeObserver.addOnScrollChangedListener {
-            if (positioning) return@addOnScrollChangedListener
+            if (positioning || pendingPosition != null || adjustingRange) return@addOnScrollChangedListener
+            if (unloadedPosition?.anchor?.chapterIndex != visibleChapter()) unloadedPosition = null
             ensureRange()
             updateVisible()
         }
@@ -74,6 +83,20 @@ class ScrollReaderView @JvmOverloads constructor(ctx: Context, attrs: AttributeS
             else if (tapSideEnabled && e.x > w * 0.70f) onSideTap?.invoke(true)
             else onTapCenter?.invoke()
             return true
+        }
+        override fun onLongPress(e: MotionEvent) {
+            for((ci,holder) in holders) {
+                val location=IntArray(2); holder.bodyView.getLocationOnScreen(location)
+                val y=e.rawY-location[1]; val x=e.rawX-location[0]
+                val layout=holder.bodyView.layout ?: continue
+                if(y>=0 && y<holder.bodyView.height && x>=0 && x<holder.bodyView.width) {
+                    val line=layout.getLineForVertical(y.toInt())
+                    val offset=holder.formatted.toRawOffset(layout.getOffsetForHorizontal(line,x))
+                    onBookmarkPick?.invoke(ci,offset); return
+                }
+            }
+            val anchor=captureAnchor()
+            onBookmarkPick?.invoke(anchor.chapterIndex,anchor.primaryCharOffset)
         }
     })
 
@@ -98,7 +121,7 @@ class ScrollReaderView @JvmOverloads constructor(ctx: Context, attrs: AttributeS
         val baseTf = st.typeface ?: Typeface.DEFAULT
         val boldTf = Typeface.create(baseTf, Typeface.BOLD)
 
-        if (ci == metaChapter) {
+        if (ci == 0) {
             val name = TextView(context).apply {
                 text = "《${h.title}》"
                 typeface = boldTf
@@ -162,117 +185,98 @@ class ScrollReaderView @JvmOverloads constructor(ctx: Context, attrs: AttributeS
         return block
     }
 
-    /**
-     * 捕获当前画面最上面三行文字的精确锚点 `ReadingAnchor`
-     */
-    fun captureTopThreeLinesAnchor(): ReadingAnchor {
-        val h = handle ?: return ReadingAnchor(0, 0)
-        if (h.chapters.isEmpty()) return ReadingAnchor(0, 0)
-        val scrollY = scrollView.scrollY
-        var targetCi = visibleChapter()
-        var holder = holders[targetCi]
-
-        for (i in 0 until container.childCount) {
-            val child = container.getChildAt(i)
-            val ci = child.tag as? Int ?: continue
-            if (child.bottom > scrollY + 4.dp(context)) {
-                targetCi = ci
-                holder = holders[ci]
-                break
-            }
-        }
-        val chHolder = holder ?: return ReadingAnchor(targetCi, 0)
-        val body = chHolder.bodyView
-        val layout = body.layout ?: return ReadingAnchor(targetCi, 0)
-        val bodyGlobalTop = chHolder.block.top + body.top
-
-        // 如果当前视口顶部还在章节标题区域（正文尚未滚过视口顶部）
-        if (scrollY <= bodyGlobalTop) {
-            val firstThree = IntArray(min(3, layout.lineCount.coerceAtLeast(1))) { idx ->
-                if (idx < layout.lineCount) chHolder.formatted.toRawOffset(layout.getLineStart(idx)) else 0
-            }
-            return ReadingAnchor(targetCi, 0, firstThree, 0)
-        }
-
-        val relativeY = (scrollY - bodyGlobalTop).coerceAtLeast(0)
-        var firstVisibleLine = layout.getLineForVertical(relativeY)
-        // 如果该行底部几乎已经滚出画面顶部（露出不足 35%），则以紧接着的下一行作为最上面第一行
-        val lineTop = layout.getLineTop(firstVisibleLine)
-        val lineBottom = layout.getLineBottom(firstVisibleLine)
-        val lineH = (lineBottom - lineTop).coerceAtLeast(1)
-        if (relativeY - lineTop > lineH * 0.65f && firstVisibleLine + 1 < layout.lineCount) {
-            firstVisibleLine++
-        }
-
-        val count = min(3, (layout.lineCount - firstVisibleLine).coerceAtLeast(1))
-        val topThree = IntArray(count) { idx ->
-            val l = (firstVisibleLine + idx).coerceIn(0, (layout.lineCount - 1).coerceAtLeast(0))
-            chHolder.formatted.toRawOffset(layout.getLineStart(l))
-        }
-        val rawOffset = topThree.firstOrNull() ?: 0
-        return ReadingAnchor(targetCi, rawOffset, topThree, 0)
-    }
-
-    /**
-     * 按画面最上面三行基准锚点恢复阅读位置
-     */
-    fun restoreAnchor(anchor: ReadingAnchor) {
-        val h = handle ?: return
-        if (h.chapters.isEmpty()) return
-        val ci = anchor.chapterIndex.coerceIn(0, h.chapters.size - 1)
-        val needsRebuild = container.childCount == 0 || container.findViewWithTag<View>(ci) == null
-        if (needsRebuild) {
-            rebuildChaptersRange(ci)
-        }
-        scrollToAnchorInternal(anchor)
-        post {
-            scrollToAnchorInternal(anchor)
-            ensureRange()
-            updateVisible()
-        }
-    }
-
-    private fun scrollToAnchorInternal(anchor: ReadingAnchor) {
-        val ci = anchor.chapterIndex
-        val holder = holders[ci] ?: return
-        val blk = holder.block
+    fun captureAnchor(): ReadingAnchor {
+        pendingPosition?.let { return it.anchor }
+        rangeAnchor?.let { return it }
+        val ci = visibleChapter()
+        unloadedPosition?.takeIf { it.anchor.chapterIndex == ci }?.let { return it.anchor }
+        val holder = holders[ci] ?: return ReadingAnchor(ci, 0)
         val body = holder.bodyView
-        val layout = body.layout
+        val layout = body.layout ?: return ReadingAnchor(ci, 0)
+        val y = scrollView.scrollY - holder.block.top - body.top
+        if (y < 0) return ReadingAnchor(ci, 0, firstLineTopOffsetPx = holder.block.top - scrollView.scrollY)
+
+        val line = layout.getLineForVertical(y)
+        val offset = holder.formatted.toRawOffset(layout.getLineStart(line))
+        return ReadingAnchor(ci, offset, layout.getLineTop(line) - y, inBody = true)
+    }
+
+    // Replacement blocks have no valid coordinates until the next layout pass.
+    // Only the newest request may set the scroll position in that pass.
+    private fun place(position: Position) {
+        pendingPosition = position
+        unloadedPosition = null
+        if (positionScheduled) return
+        positionScheduled = true
+        doOnPreDraw {
+            positionScheduled = false
+            val target = pendingPosition ?: return@doOnPreDraw
+            val anchor = target.anchor
+            val holder = holders[anchor.chapterIndex]
+            if (holder != null) {
+                val layout = holder.bodyView.layout
+                val offset = anchor.firstLineTopOffsetPx
+                val ratio = target.ratio
+                val y = when {
+                    ratio != null -> holder.block.top + when {
+                        ratio >= 0.999f -> max(0, holder.block.height - scrollView.height + container.paddingBottom)
+                        else -> (ratio * holder.block.height).toInt()
+                    }
+                    layout == null || (anchor.primaryCharOffset == 0 && !anchor.inBody) ->
+                        holder.block.top - (offset ?: 0)
+                    else -> {
+                        val formatted = holder.formatted.toFormattedOffset(anchor.primaryCharOffset)
+                        val line = layout.getLineForOffset(formatted)
+                        val lineHeight = layout.getLineBottom(line) - layout.getLineTop(line)
+                        holder.block.top + holder.bodyView.top + layout.getLineTop(line) -
+                            (offset ?: 0).coerceIn(-lineHeight.coerceAtLeast(1) + 1, 0)
+                    }
+                }
+                // Finish the old animation before placing the new viewport, so its next frame cannot pull us back.
+                scrollView.fling(0)
+                scrollView.computeScroll()
+                scrollToY(y)
+                val h = handle
+                if (h?.meta?.kind == "online" && OnlineBooks.cached(context, h.meta.id, anchor.chapterIndex) == null) {
+                    unloadedPosition = target
+                }
+            }
+            pendingPosition = null
+            updateVisible()
+            ensureRange()
+        }
+        invalidate()
+    }
+
+    private fun scrollToY(y: Int) {
         positioning = true
         try {
-            val targetScrollY = if (anchor.primaryCharOffset <= 0 || layout == null || layout.lineCount == 0) {
-                blk.top
-            } else {
-                val fmtOffset = holder.formatted.toFormattedOffset(anchor.primaryCharOffset)
-                val line = layout.getLineForOffset(fmtOffset.coerceIn(0, holder.formatted.text.length))
-                blk.top + body.top + layout.getLineTop(line)
-            }
-            val maxScroll = max(0, container.height - scrollView.height)
-            scrollView.scrollTo(0, targetScrollY.coerceIn(0, maxScroll))
+            scrollView.scrollTo(0, y.coerceIn(0, max(0, container.height - scrollView.height)))
         } finally {
             positioning = false
         }
     }
 
-    /**
-     * 字号、行间距、段间距、页边距、字体或主题变更后重新排版，并严格以画面最上面三行作为基准保持阅读位置
-     */
     fun relayout(explicitAnchor: ReadingAnchor? = null) {
-        val anchor = explicitAnchor ?: captureTopThreeLinesAnchor()
+        val current = pendingPosition ?: unloadedPosition
+        val anchor = explicitAnchor ?: captureAnchor()
+        val carriedRatio = current?.takeIf { it.anchor === anchor }?.ratio
         rebuildChaptersRange(anchor.chapterIndex)
-        restoreAnchor(anchor)
+        place(Position(anchor, carriedRatio))
     }
 
-    fun openAt(ci: Int, ratio: Float, charOffset: Int = -1) {
-        metaChapter = ci
+    fun openAt(ci: Int, ratio: Float, anchor: ReadingAnchor? = null) {
         rebuildChaptersRange(ci)
-        post {
-            if (charOffset >= 0) {
-                restoreAnchor(ReadingAnchor(ci, charOffset, intArrayOf(charOffset)))
-            } else {
-                scrollToChapter(ci, ratio)
-            }
-        }
+        place(if (anchor == null) Position(ReadingAnchor(ci, 0), ratio) else Position(anchor))
+    }
+
+    fun refreshChapter(ci: Int) {
+        val holder = holders[ci] ?: return
+        val position = pendingPosition ?: unloadedPosition ?: Position(captureAnchor())
+        val index = container.indexOfChild(holder.block)
+        container.removeViewAt(index)
+        container.addView(buildChapterBlock(ci), index)
+        place(position)
     }
 
     private fun rebuildChaptersRange(centerCi: Int) {
@@ -307,120 +311,67 @@ class ScrollReaderView @JvmOverloads constructor(ctx: Context, attrs: AttributeS
         }
     }
 
-    fun appendChapter(ci: Int) {
-        val h = handle ?: return
-        if (ci !in 0 until h.chapters.size) return
-        if (container.findViewWithTag<View>(ci) != null) return
-        container.addView(buildChapterBlock(ci))
-        range = min(range.first, ci)..max(range.last, ci)
-    }
-
-    fun prependChapter(ci: Int) {
-        val h = handle ?: return
-        if (ci !in 0 until h.chapters.size) return
-        if (container.findViewWithTag<View>(ci) != null) return
-        val anchor = container.getChildAt(0)
-        val oldScrollY = scrollView.scrollY
-        val oldBottom = anchor?.bottom ?: 0
-        container.addView(buildChapterBlock(ci), 0)
-        range = min(range.first, ci)..max(range.last, ci)
-        post {
-            val newTop = anchor?.top ?: 0
-            if (newTop > 0) {
-                positioning = true
-                scrollView.scrollTo(0, oldScrollY + newTop)
-                positioning = false
-            }
-        }
-    }
-
     fun ensureRange() {
         val h = handle ?: return
+        if (adjustingRange || pendingPosition != null || scrollView.height <= 0 || container.childCount == 0) return
         val vh = scrollView.height
-        if (vh <= 0) return
-        val st = scrollView.scrollY
-        val sh = container.height
-        var n = 0
-        while (n++ < 4 && range.last < h.chapters.size - 1 && sh - (st + vh) < vh * 2.0f)
-            appendChapter(range.last + 1)
-        n = 0
-        while (n++ < 2 && range.first > 0 && st < vh * 1.2f)
-            prependChapter(range.first - 1)
-        trimRange()
-    }
+        val y = scrollView.scrollY
+        val ci = visibleChapter()
+        val anchorBlock = holders[ci]?.block ?: return
+        val oldTop = anchorBlock.top
+        val oldRange = range
+        var first = range.first
+        var last = range.last
+        if (container.height - (y + vh) < vh * 2) last = min(h.chapters.lastIndex, last + 2)
+        if (y < vh * 1.2f) first = max(0, first - 2)
+        while (last - first >= 14) {
+            if (ci - first >= last - ci) first++ else last--
+        }
+        range = first..last
+        if (oldRange == range) return
+        rangeAnchor = captureAnchor()
 
-    private fun trimRange() {
-        val maxChapters = 14
-        while (range.last - range.first + 1 > maxChapters) {
-            val vis = visibleChapter()
-            if (vis - range.first >= range.last - vis) {
-                val rm = range.last
-                container.findViewWithTag<View>(rm)?.let { container.removeView(it) }
-                holders.remove(rm)
-                range = range.first..(range.last - 1)
-            } else {
-                val rm = range.first
-                val blk = container.findViewWithTag<View>(rm)
-                val hh = blk?.height ?: 0
-                if (blk != null) {
-                    positioning = true
-                    scrollView.scrollBy(0, -hh)
-                    container.removeView(blk)
-                    positioning = false
-                }
-                holders.remove(rm)
-                range = (range.first + 1)..range.last
+        for (removed in oldRange) {
+            if (removed !in range) holders.remove(removed)?.let { container.removeView(it.block) }
+        }
+        for (added in min(oldRange.first - 1, last) downTo first) container.addView(buildChapterBlock(added), 0)
+        for (added in max(oldRange.last + 1, first)..last) container.addView(buildChapterBlock(added))
+
+        adjustingRange = true
+        doOnPreDraw {
+            adjustingRange = false
+            rangeAnchor = null
+            if (pendingPosition == null && anchorBlock.parent === container) {
+                scrollToY(y + anchorBlock.top - oldTop)
+                updateVisible()
             }
         }
     }
 
     fun visibleChapter(): Int {
-        val y = scrollView.scrollY + 24.dp(context)
-        var cur = range.first
+        pendingPosition?.let { return it.anchor.chapterIndex }
+        val y = scrollView.scrollY
         for (i in 0 until container.childCount) {
-            val c = container.getChildAt(i)
-            if (c.top <= y) cur = c.tag as Int else break
+            val child = container.getChildAt(i)
+            if (child.bottom > y) return child.tag as Int
         }
-        return cur
+        return range.last
     }
 
     fun ratioOf(ci: Int): Float {
-        val blk = container.findViewWithTag<View>(ci) ?: return 0f
-        if (blk.height <= 1) return 0f
-        val r = (scrollView.scrollY - blk.top).toFloat() / blk.height.coerceAtLeast(1)
-        return r.coerceIn(0f, 1f)
+        val target = pendingPosition ?: unloadedPosition
+        if (target?.anchor?.chapterIndex == ci && target.ratio != null) return target.ratio
+        val blk = holders[ci]?.block ?: return 0f
+        return ((scrollView.scrollY - blk.top).toFloat() / blk.height.coerceAtLeast(1)).coerceIn(0f, 1f)
     }
+
+    fun pendingRatio(): Float? = (pendingPosition ?: unloadedPosition)?.ratio
 
     fun scrollToChapter(ci: Int, ratio: Float) {
         val h = handle ?: return
-        if (ci !in 0 until h.chapters.size) return
-        if (container.findViewWithTag<View>(ci) == null) {
-            rebuildChaptersRange(ci)
-        }
-        val applyScroll = {
-            val blk = container.findViewWithTag<View>(ci)
-            if (blk != null && blk.height > 0) {
-                positioning = true
-                try {
-                    val offsetInChapter = if (ratio <= 0.001f) {
-                        0
-                    } else if (ratio >= 0.999f) {
-                        max(0, blk.height - scrollView.height)
-                    } else {
-                        (ratio.coerceIn(0f, 1f) * blk.height).toInt()
-                    }
-                    val targetY = blk.top + offsetInChapter
-                    val maxScroll = max(0, container.height - scrollView.height)
-                    scrollView.scrollTo(0, targetY.coerceIn(0, maxScroll))
-                } finally {
-                    positioning = false
-                }
-                ensureRange()
-                updateVisible()
-            }
-        }
-        applyScroll()
-        post { applyScroll() }
+        if (ci !in h.chapters.indices) return
+        if (holders[ci] == null) rebuildChaptersRange(ci)
+        place(Position(ReadingAnchor(ci, 0), ratio.coerceIn(0f, 1f)))
     }
 
     private fun updateVisible() {
@@ -429,12 +380,11 @@ class ScrollReaderView @JvmOverloads constructor(ctx: Context, attrs: AttributeS
         onScrollRatio?.invoke(ci, ratioOf(ci))
     }
 
-    /** 章节精确跳转（跳到该章开头或末尾） */
     fun gotoChapter(ci: Int, atEnd: Boolean = false) {
         val h = handle ?: return
-        if (ci !in 0 until h.chapters.size) return
+        if (ci !in h.chapters.indices) return
         rebuildChaptersRange(ci)
-        scrollToChapter(ci, if (atEnd) 1f else 0f)
+        if (atEnd) scrollToChapter(ci, 1f) else place(Position(ReadingAnchor(ci, 0)))
     }
 
     fun scrollPage(next: Boolean) {

@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <title>觅览 · 阅读</title>
+    <link rel="stylesheet" href="reader.css" />
+  </head>
+  <body data-menu="false">
+    <header class="masthead" inert>
+      <a class="brand" href="library.html" aria-label="返回书架"
+        ><i class="icon back"></i></a
+      ><span id="title">正在整理正文…</span
+      ><button id="bookmark-quick" aria-label="保存书签">☆</button
+      ><button id="text-search" aria-label="查找关键词">
+        <i class="icon search"></i>
+      </button>
+    </header>
+    <form id="find-bar" hidden>
+      <i class="icon search"></i
+      ><input
+        id="find-input"
+        type="search"
+        placeholder="查找内容…"
+        aria-label="查找内容"
+      /><button id="find-next" type="submit">查找下一个</button
+      ><button id="find-close" type="button" aria-label="关闭查找">
+        <i class="icon close"></i>
+      </button>
+    </form>
+    <main id="top" tabindex="-1">
+      <div id="reading-window"><article id="article"></article></div>
+      <div id="end" hidden></div>
+      <div id="continuation">
+        <button id="load-next" hidden>加载下一章</button
+        ><button id="render-load" hidden>浏览器方式加载</button
+        ><span id="load-state" role="status"></span>
+      </div>
+      <p id="error" role="alert" hidden></p>
+    </main>
+    <div id="bottom-info">
+      <span id="clock"></span><span id="battery" hidden><i></i></span
+      ><span id="progress-label">0.0%</span>
+    </div>
+    <section id="reader-menu" inert aria-label="阅读菜单">
+      <div id="chapter-nav">
+        <button id="prev-chapter">上一章</button
+        ><input
+          id="chapter-progress"
+          type="range"
+          min="0"
+          max="1000"
+          value="0"
+          aria-label="阅读进度"
+        /><button id="next-chapter">下一章</button>
+      </div>
+      <div id="settings" hidden>
+        <div class="settings-row">
+          <div class="settings-card font-stepper">
+            <button id="smaller" aria-label="缩小字号">A</button
+            ><button id="font-before" aria-label="前一字号">58</button
+            ><output id="font-value">62</output
+            ><button id="font-after" aria-label="后一字号">66</button
+            ><button id="larger" aria-label="放大字号">A</button>
+          </div>
+          <button id="font-panel" class="settings-link">
+            <span id="font-name">系统字体</span><i class="icon chevron"></i>
+          </button>
+        </div>
+        <div class="settings-row">
+          <div class="settings-card swatches">
+            <button data-theme="day" aria-label="白日"></button
+            ><button data-theme="cream" aria-label="米黄"></button
+            ><button data-theme="green" aria-label="豆绿"></button
+            ><button data-theme="pink" aria-label="浅粉"></button>
+          </div>
+          <button id="background-panel" class="settings-link">
+            背景<i class="icon chevron"></i>
+          </button>
+        </div>
+        <div class="settings-row">
+          <div class="settings-card modes">
+            <button data-mode="scroll">上下滚动</button
+            ><button data-mode="ltr">从左往右</button
+            ><button data-mode="rtl">从右往左</button>
+          </div>
+          <button id="spacing-panel" class="settings-link">
+            间距<i class="icon chevron"></i>
+          </button>
+        </div>
+        <div class="settings-row">
+          <button id="auto-start" class="settings-card auto-start">
+            <i class="icon play"></i>开启自动阅读</button
+          ><button id="more-panel" class="settings-link">
+            更多设置<i class="icon chevron"></i>
+          </button>
+        </div>
+      </div>
+      <nav class="menu-icons" aria-label="阅读工具">
+        <button id="toc-button">
+          <i class="icon list"></i><span>目录</span></button
+        ><button id="theme-button" aria-pressed="false">
+          <i id="theme-icon" class="icon moon"></i
+          ><span id="theme-label">夜间</span></button
+        ><button id="settings-button" aria-expanded="false">
+          <i class="icon gear"></i><span>设置</span>
+        </button>
+      </nav>
+    </section>
+    <dialog id="toc">
+      <div class="drawer-header">
+        <span id="drawer-cover"></span><strong id="drawer-title"></strong>
+      </div>
+      <div class="toc-tabs">
+        <button id="toc-chapters-tab" aria-pressed="true">目录</button
+        ><button id="toc-bookmarks-tab" aria-pressed="false">书签</button>
+      </div>
+      <div id="toc-chapters-panel">
+        <button id="toc-sort">
+          <span id="toc-kind">本地书籍</span><i class="icon sort"></i></button
+        ><button id="fetch-toc">获取全书目录</button>
+        <div class="toc-search">
+          <input
+            id="toc-search"
+            type="search"
+            placeholder="章节名或序号"
+            aria-label="搜索目录"
+          /><button id="toc-current">当前</button>
+        </div>
+        <p id="toc-count" role="status"></p>
+        <div id="toc-list"></div>
+      </div>
+      <div id="toc-bookmarks-panel" hidden>
+        <button id="bookmark-add" class="more-action">添加书签</button>
+        <div id="bookmark-list"></div>
+      </div>
+    </dialog>
+    <dialog id="bookmark-editor">
+      <div class="sheet-head">
+        <button data-close aria-label="返回"><i class="icon back"></i></button>
+        <h2>书签</h2>
+      </div>
+      <form id="bookmark-form">
+        <blockquote id="bookmark-quote"></blockquote>
+        <label
+          >想法<textarea
+            id="bookmark-note"
+            maxlength="1000"
+            rows="4"
+            placeholder="可留空"
+          ></textarea></label
+        ><button type="submit">保存</button>
+      </form>
+    </dialog>
+    <dialog id="sub-sheet">
+      <div class="sheet-head">
+        <button data-close aria-label="返回"><i class="icon back"></i></button>
+        <h2 id="sub-title"></h2>
+      </div>
+      <div id="sub-body"></div>
+    </dialog>
+    <dialog id="more">
+      <div class="sheet-head">
+        <button data-close aria-label="返回"><i class="icon back"></i></button>
+        <h2>更多设置</h2>
+      </div>
+      <div class="more-body">
+        <label class="setting"
+          >本书独立排版<input id="book-style" type="checkbox"
+        /></label>
+        <button id="bookmark-open" class="more-action">书签与摘录</button>
+        <label class="setting"
+          >点击左右两侧翻页<input id="tap-side" type="checkbox" /></label
+        ><label class="setting"
+          >自动接续下一章／页<input
+            id="auto-next"
+            type="checkbox"
+            checked /></label
+        ><label class="setting"
+          >进度范围<select id="progress-scope">
+            <option value="book">全本</option>
+            <option value="chapter">按章</option>
+          </select></label
+        ><label class="setting"
+          >展示进度时间<input id="show-info" type="checkbox" checked /></label
+        ><label class="setting" id="wake-row"
+          >屏幕休眠<select id="keep-screen">
+            <option value="system">跟随系统</option>
+            <option value="5">5 分钟</option>
+            <option value="10">10 分钟</option>
+            <option value="always">常亮</option>
+          </select></label
+        >
+        <div id="permission-banner">
+          <button id="enable-auto">允许网站访问，开启连续阅读</button>
+        </div>
+        <button id="add-book" class="more-action">加入书架</button
+        ><button id="original" class="more-action">打开原网页</button
+        ><button id="forget" class="more-action">回到本章开头</button>
+      </div>
+    </dialog>
+    <div id="auto-hud" hidden>
+      <button id="auto-pause" aria-label="暂停自动阅读">
+        <i class="icon pause"></i></button
+      ><button id="auto-up" aria-label="加快"><i class="icon up"></i></button
+      ><output id="auto-speed">1.0x</output
+      ><button id="auto-down" aria-label="减慢">
+        <i class="icon down"></i></button
+      ><button id="auto-close" aria-label="关闭自动阅读">
+        <i class="icon close"></i>
+      </button>
+    </div>
+    <input
+      id="font-file"
+      type="file"
+      accept=".ttf,.otf,.woff,.woff2"
+      hidden
+    /><input id="theme-file" type="file" accept=".zip" hidden />
+    <div id="notice" role="status" hidden></div>
+    <script src="library-store.js"></script>
+    <script src="client.js"></script>
+    <script src="vendor/purify.js"></script>
+    <script src="vendor/fflate.js"></script>
+    <script src="native-themes.js"></script>
+    <script src="reader-core.js"></script>
+    <script src="reading-tools.js"></script>
+    <script src="catalogue-view.js"></script>
+    <script src="bookmarks.js"></script>
+    <script src="continuation.js"></script>
+    <script src="reader.js"></script>
+  </body>
+</html>

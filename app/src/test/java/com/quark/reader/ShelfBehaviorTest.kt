@@ -5,6 +5,13 @@ import org.junit.Test
 import kotlin.math.hypot
 
 class ShelfBehaviorTest {
+    @Test fun cliIsDefaultWithoutOverwritingSelectedShelves() {
+        for (saved in listOf(null, "", "cloud")) assertEquals("cli", ShelfTheme.initialKey(saved))
+        for (theme in ShelfTheme.builtIn()) assertEquals(theme.key, ShelfTheme.initialKey(theme.key))
+        assertEquals("custom-test", ShelfTheme.initialKey("custom-test"))
+        assertEquals("cli", ShelfTheme.of("missing").key)
+    }
+
     @Test fun starsGrowOnlyWhenExistingSlotsAreExhausted() {
         assertEquals(7, StarShelfCapacity.count(0))
         assertEquals(7, StarShelfCapacity.count(49))
@@ -84,18 +91,6 @@ class ShelfBehaviorTest {
         val field = ConstellationField(7)
         field.bodies[0].azimuth = 359.99
         repeat(300) { field.advance(0.1f) { true }; assertNoOverlap(field) }
-    }
-
-    @Test fun cloudsGrowWithBooksAndOnlyTheSkyCycles() {
-        assertEquals(1, CloudShelfPages.count(1))
-        assertEquals(4, CloudShelfPages.count(28))
-        assertEquals(5, CloudShelfPages.count(29))
-        assertEquals(6, CloudShelfPages.count(36))
-        assertEquals(100, CloudShelfPages.count(700))
-        assertEquals(0, CloudShelfPages.phase(0))
-        assertEquals(0, CloudShelfPages.phase(4))
-        assertEquals(1, CloudShelfPages.phase(5))
-        assertEquals(3, CloudShelfPages.phase(99))
     }
 
     @Test fun searchFindsTitleWordsAbbreviationsAndFullWidthLatin() {

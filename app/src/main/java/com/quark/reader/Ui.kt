@@ -26,25 +26,13 @@ import kotlin.math.roundToInt
 fun Float.dp(ctx: Context): Float = this * ctx.resources.displayMetrics.density
 fun Int.dp(ctx: Context): Int = (this * ctx.resources.displayMetrics.density).toInt()
 
-/**
- * 阅读位置锚点（以画面中最上面三行文字作为基准）：
- * - [chapterIndex]：当前最上面三行所在的章节索引
- * - [rawCharOffset]：最上面第一行（基准行）在章节原始文本 (`chapterText(ci)`) 中的字符偏移量
- * - [topThreeOffsets]：画面最上面三行各自在章节原始文本中的起始字符偏移量（长度 1..3）
- * - [firstLineTopOffsetPx]：第一行顶部距离视口内容区顶部的像素微调量（滚动模式下用于行内无感对齐）
- */
+/** A chapter-relative text location. The optional pixel offset preserves a partly visible scroll line. */
 data class ReadingAnchor(
     val chapterIndex: Int,
-    val rawCharOffset: Int,
-    val topThreeOffsets: IntArray = intArrayOf(rawCharOffset),
-    val firstLineTopOffsetPx: Int = 0
-) {
-    /**
-     * 以画面最上面三行作为基准，计算目标偏移：优先取第一行起始字符，确保该行及紧随的第二、三行在字号/行距重排后依然处于画面顶部区域
-     */
-    val primaryCharOffset: Int
-        get() = if (topThreeOffsets.isNotEmpty()) topThreeOffsets[0].coerceAtLeast(0) else rawCharOffset.coerceAtLeast(0)
-}
+    val primaryCharOffset: Int,
+    val firstLineTopOffsetPx: Int? = null,
+    val inBody: Boolean = primaryCharOffset > 0
+)
 
 /**
  * 段落末尾额外段间距 Span（只在该段落最后一行底部增加 extraBottomPx，使行间距与段间距独立生效）
@@ -121,42 +109,8 @@ object ChapterTextFormatter {
                     hi = mid - 1
                 }
             }
-            // 对齐到跳过前导全角空格后的首个实际字符
-            while (ans > bodyFormattedStart && formattedToRaw[ans - 1] == target && text[ans - 1] != '　') {
-                ans--
-            }
             return ans
         }
-    }
-
-    /**
-     * 在给定每一行的 `[lineStart, lineEnd)` 列表中，给定分页的页行区间 `[pageStartLine, pageEndLine)`，
-     * 找出包含 `targetFormattedOffset`（即画面最上面三行基准点）的那一页索引。
-     */
-    fun findPageForFormattedOffset(
-        pages: List<IntArray>,
-        lineStarts: IntArray,
-        lineEnds: IntArray,
-        targetFormattedOffset: Int
-    ): Int {
-        if (pages.isEmpty() || lineStarts.isEmpty()) return 0
-        var targetLine = 0
-        for (i in lineStarts.indices) {
-            if (targetFormattedOffset >= lineStarts[i] && targetFormattedOffset <= lineEnds[i]) {
-                targetLine = i
-                break
-            }
-            if (lineStarts[i] <= targetFormattedOffset) {
-                targetLine = i
-            }
-        }
-        for (pIdx in pages.indices) {
-            val range = pages[pIdx]
-            if (targetLine >= range[0] && targetLine < range[1]) {
-                return pIdx
-            }
-        }
-        return (pages.size - 1).coerceAtLeast(0)
     }
 
     fun format(
@@ -257,11 +211,10 @@ object ChapterTextFormatter {
 
         if (highlightRawRange != null && !highlightRawRange.isEmpty()) {
             val hStart = formatted.toFormattedOffset(highlightRawRange.first)
-            val hEnd = (formatted.toFormattedOffset(highlightRawRange.last + 1)).coerceIn(hStart, ssb.length)
+            val hEnd = (formatted.toFormattedOffset(highlightRawRange.last) + 1).coerceIn(hStart, ssb.length)
             if (hEnd > hStart) {
                 ssb.setSpan(BackgroundColorSpan(0x99FFD54F.toInt()), hStart, hEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 ssb.setSpan(ForegroundColorSpan(0xFF1A1A1A.toInt()), hStart, hEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                ssb.setSpan(ChineseBoldSpan(), hStart, hEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         }
 

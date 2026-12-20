@@ -56,10 +56,6 @@ import kotlin.math.tan
 import kotlin.math.PI
 import kotlin.math.roundToInt
 
-/**
- * 书架主页：五种艺术风格（藏書閣、档案馆、展覽廳、云书房、星海）
- * 严格按照 PC 原型（quark-reader-pc/index.html & shelf.js & shelf.css）1:1 复刻
- */
 class MainActivity : AppCompatActivity() {
     private val ctx: Context get() = this
     private lateinit var prefs: Prefs
@@ -79,9 +75,14 @@ class MainActivity : AppCompatActivity() {
     var books: MutableList<Books.Meta> = mutableListOf()
     private var editingBook: Books.Meta? = null
 
-    private val pickBook = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri ->
-        uri ?: return@registerForActivityResult
-        importUri(uri)
+    private val pickBook = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isEmpty()) return@registerForActivityResult
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("导入书籍").setMessage("准备中…").setCancelable(false).show()
+        LocalBookImport.start(this, uris, { dialog.setMessage(it) }, { result ->
+            if (isFinishing || isDestroyed) return@start
+            dialog.dismiss(); refresh()
+            if (!isFinishing) androidx.appcompat.app.AlertDialog.Builder(this).setMessage(result).setPositiveButton("完成", null).show()
+        })
     }
     private val pickCover = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri ->
         uri ?: return@registerForActivityResult
@@ -119,7 +120,7 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
-    override fun onResume() { super.onResume(); refresh() }
+    override fun onResume() { super.onResume(); refresh(); (stage.getChildAt(0) as? AtlasShelf)?.pauseScene(false) }
 
     private fun buildUI() {
         val root = FrameLayout(this)
@@ -163,7 +164,13 @@ class MainActivity : AppCompatActivity() {
             contentDescription = "导入书籍"
             setPadding(10.dp(ctx), 10.dp(ctx), 10.dp(ctx), 10.dp(ctx))
             setColorFilter(Color.WHITE)
-            setOnClickListener { pickBook.launch("*/*") }
+            setOnClickListener {
+                androidx.appcompat.app.AlertDialog.Builder(this@MainActivity).setTitle("加入书籍")
+                    .setItems(arrayOf("本地书籍 · 最多 9 本或一个 ZIP", "书源 · 联网搜索")) { _, which ->
+                        if (which == 0) pickBook.launch(arrayOf("text/plain", "application/epub+zip", "application/zip", "application/x-zip-compressed", "application/octet-stream"))
+                        else startActivity(Intent(this@MainActivity, SourceActivity::class.java))
+                    }.show()
+            }
         }
         island.addView(btnAdd, LinearLayout.LayoutParams(44.dp(ctx), 44.dp(ctx)).apply { leftMargin = 6.dp(ctx) })
 
@@ -198,7 +205,30 @@ class MainActivity : AppCompatActivity() {
 
         setContentView(root)
         SafeSystemBars.install(this, root)
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (themePop.visibility == View.VISIBLE) {
+                    themePop.visibility = View.GONE
+                    return
+                }
+                val overlay = shelfRoot.findViewWithTag<View>("bookActions")
+                if (overlay != null) {
+                    shelfRoot.removeView(overlay)
+                    return
+                }
+                val scene = stage.getChildAt(0) as? AtlasShelf
+                if (scene == null) finish() else scene.back { handled ->
+                    if (!handled && !isDestroyed && !isFinishing) finish()
+                }
+            }
+        })
         onBackPressedDispatcher.addCallback(this, searchBack)
+    }
+
+    internal fun hideShelfControls(hidden: Boolean) {
+        if (hidden) themePop.visibility = View.GONE
+        island.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
+        btnSearch.visibility = island.visibility
     }
 
     private fun openSearch() {
@@ -280,6 +310,16 @@ class MainActivity : AppCompatActivity() {
                 btnTheme.setColorFilter(0xFFEFDCB0.toInt())
                 btnAdd.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFFB89A5E.toInt()) }
             }
+            "cli" -> {
+                island.background = GradientDrawable().apply {
+                    cornerRadius = 6f.dp(ctx)
+                    setColor(0xF20D1918.toInt())
+                    setStroke(1.dp(ctx), 0xFF314940.toInt())
+                }
+                siTitle.setTextColor(0xFF80F5BD.toInt())
+                btnTheme.setColorFilter(0xFF80F5BD.toInt())
+                btnAdd.background = GradientDrawable().apply { cornerRadius = 4f.dp(ctx); setColor(0xFF17694F.toInt()) }
+            }
             "galaxy" -> {
                 island.background = GradientDrawable().apply {
                     cornerRadius = 24f.dp(ctx)
@@ -290,18 +330,8 @@ class MainActivity : AppCompatActivity() {
                 btnTheme.setColorFilter(0xFFDAE1F6.toInt())
                 btnAdd.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF6C8CFF.toInt()) }
             }
-            else -> { // cloud
-                island.background = GradientDrawable().apply {
-                    cornerRadius = 24f.dp(ctx)
-                    setColor(0x99FFFFFF.toInt())
-                    setStroke(1.dp(ctx), 0xD9FFFFFF.toInt())
-                }
-                siTitle.setTextColor(0xFF2E4C68.toInt())
-                btnTheme.setColorFilter(0xFF2E4C68.toInt())
-                btnAdd.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF4C86CF.toInt()) }
-            }
         }
-        val light = theme in setOf("minimal", "cloud")
+        val light = theme == "minimal"
         val ink = siTitle.currentTextColor
         bookCount.setTextColor(ink)
         bookCount.alpha = 0.65f
@@ -316,6 +346,7 @@ class MainActivity : AppCompatActivity() {
             "minimal" -> 0xFFF4F5F7.toInt()
             "gallery" -> 0xFF100B06.toInt()
             "galaxy" -> 0xFF03050C.toInt()
+            "cli" -> 0xFF080F10.toInt()
             else -> 0xFFA0D2FB.toInt()
         })
         androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -360,26 +391,30 @@ class MainActivity : AppCompatActivity() {
 
     fun showActions(m: Books.Meta) {
         editingBook = m
-        val items = arrayOf("自定义封面", "书籍详情", "移除书籍", "取消")
-        val colors = intArrayOf(0xFF222222.toInt(), 0xFF222222.toInt(), 0xFFE5484D.toInt(), 0xFF888888.toInt())
+        val items = listOf("自定义封面", "书籍详情") +
+            (if(m.kind=="online") listOf(OnlineDownloadUi.label(this,m.id),"清除正文缓存") else emptyList()) + listOf("移除书籍", "取消")
         val lay = LinearLayout(this)
         lay.orientation = LinearLayout.VERTICAL
         lay.setPadding(6.dp(ctx), 6.dp(ctx), 6.dp(ctx), 6.dp(ctx))
         lay.background = GradientDrawable().apply { cornerRadius = 18.dp(ctx).toFloat(); setColor(0xF6FFFFFF.toInt()) }
         val wrap = FrameLayout(this)
+        wrap.tag = "bookActions"
+        wrap.elevation = 20f.dp(ctx)
         wrap.setBackgroundColor((0x88000000).toLong().toInt())
         val root = shelfRoot
         items.forEachIndexed { i, s ->
             val tv = TextView(this)
-            tv.text = s; tv.textSize = 14.5f; tv.setTextColor(colors[i])
+            tv.text = s; tv.textSize = 14.5f; tv.setTextColor(if(s=="移除书籍") 0xFFE5484D.toInt() else if(s=="取消") 0xFF888888.toInt() else 0xFF222222.toInt())
             tv.setPadding(24.dp(ctx), 15.dp(ctx), 24.dp(ctx), 15.dp(ctx))
             lay.addView(tv)
             tv.setOnClickListener {
-                when (i) {
-                    0 -> pickCover.launch("image/*")
-                    1 -> Toast.makeText(this@MainActivity,
+                when (s) {
+                    "自定义封面" -> pickCover.launch("image/*")
+                    "书籍详情" -> if (m.kind == "online") startActivity(Intent(this@MainActivity, SourceActivity::class.java).putExtra("online_book_id", m.id)) else Toast.makeText(this@MainActivity,
                         "《${m.title}》\n作者：${m.author}\n${m.kind.uppercase()} · ${m.chapterCount} 章\n约 ${m.totalChars / 10000} 万字", Toast.LENGTH_LONG).show()
-                    2 -> { Books.removeMeta(this@MainActivity, m.id); refresh() }
+                    "移除书籍" -> { Books.removeMeta(this@MainActivity, m.id); refresh() }
+                    "下载全书", "继续下载", "下载中" -> OnlineDownloadUi.show(this@MainActivity,m.id)
+                    "清除正文缓存" -> androidx.appcompat.app.AlertDialog.Builder(this@MainActivity).setMessage("清除正文缓存？书架、进度、书签和排版保留。").setNegativeButton("取消",null).setPositiveButton("清除") { _,_ -> OnlineBooks.clearCache(this@MainActivity,m.id); Toast.makeText(this@MainActivity,"正文缓存已清除",Toast.LENGTH_SHORT).show() }.show()
                 }
                 root.removeView(wrap)
             }
@@ -395,9 +430,11 @@ class MainActivity : AppCompatActivity() {
         themePop.removeAllViews()
         popItems.clear()
 
-        // 1. 内置 5 种书架风格行
+        // 1. 内置书架风格
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("古朴" to "antique", "简约" to "minimal", "收藏馆" to "gallery", "云端" to "cloud", "星河" to "galaxy").forEach { (n, k) ->
+        ShelfTheme.builtIn().forEach { theme ->
+            val n = theme.name
+            val k = theme.key
             val b = TextView(this).apply {
                 text = n; textSize = 11.5f; tag = k
                 gravity = Gravity.CENTER
@@ -413,6 +450,17 @@ class MainActivity : AppCompatActivity() {
             }
         }
         themePop.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        themePop.addView(TextView(this).apply {
+            text = "重播书架演示"
+            gravity = Gravity.CENTER
+            setTextColor(0xff405570.toInt())
+            setPadding(0, 12.dp(ctx), 0, 6.dp(ctx))
+            setOnClickListener {
+                themePop.visibility = View.GONE
+                (stage.getChildAt(0) as? AtlasShelf)?.guide()
+            }
+        })
 
         // 2. 用户自定义安装的书架风格列表（支持横向滚动、点击切换、长按移除）
         val customSpecs = ShelfTheme.customSpecs().values.toList()
@@ -497,32 +545,59 @@ class MainActivity : AppCompatActivity() {
         val theme = prefs.shelfTheme
         val customSpec = ShelfTheme.customOf(theme)
         updateIslandTheme(theme)
-        val maker: (MainActivity) -> View = when {
-            customSpec != null -> { ctx: MainActivity -> CustomShelfView(ctx, customSpec) }
-            theme == "antique" -> { ctx: MainActivity -> AntiqueShelfView(ctx) }
-            theme == "minimal" -> { ctx: MainActivity -> MinimalShelfView(ctx) }
-            theme == "gallery" -> { ctx: MainActivity -> GalleryShelfView(ctx) }
-            theme == "galaxy" -> { ctx: MainActivity -> GalaxyShelfView(ctx) }
-            else -> { ctx: MainActivity -> CloudShelfView(ctx) }
-        }
+        bookCount.visibility = if (theme == "galaxy") View.GONE else View.VISIBLE
         bookCount.text = "${books.size}本"
-        siTitle.text = customSpec?.shortTitle
-            ?: mapOf("antique" to "藏書閣", "minimal" to "简约", "gallery" to "收藏馆", "cloud" to "云端", "galaxy" to "星海")[theme]
-            ?: "书架"
+        siTitle.text = customSpec?.shortTitle ?: ShelfTheme.of(theme).name
         val old = stage.getChildAt(0)
-        old?.animate()?.cancel()
-        val apply = {
-            stage.removeAllViews()
-            stage.addView(maker(this), FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        if (old is AtlasShelf && customSpec == null && !basic) {
+            old.update()
+            return
         }
-        if (animateSwitch && old != null) {
-            old.animate().alpha(0f).scaleX(.95f).scaleY(.95f).setDuration(300).withEndAction { apply() }.start()
-        } else apply()
+        stage.removeAllViews()
+        (old as? AtlasShelf)?.close()
+        val view = when {
+            customSpec != null -> CustomShelfView(this, customSpec)
+            basic -> when (theme) {
+                "minimal" -> MinimalShelfView(this)
+                "gallery" -> GalleryShelfView(this)
+                "galaxy" -> GalaxyShelfView(this)
+                else -> AntiqueShelfView(this)
+            }
+            else -> try { AtlasShelf(this) } catch (_: Exception) { basic = true; AntiqueShelfView(this) }
+        }
+        stage.addView(view, FrameLayout.LayoutParams(-1, -1))
+        if (animateSwitch) {
+            view.alpha = 0f
+            view.animate().alpha(1f).setDuration(220).start()
+        }
+    }
+
+    private var basic = false
+    internal fun useBasicShelf() {
+        basic = true
+        renderStyle()
+    }
+    override fun onPause() {
+        (stage.getChildAt(0) as? AtlasShelf)?.pauseScene(true)
+        super.onPause()
+    }
+    override fun onDestroy() {
+        val shelf = stage.getChildAt(0) as? AtlasShelf
+        stage.removeAllViews()
+        shelf?.close()
+        super.onDestroy()
     }
 
     fun coverBitmap(m: Books.Meta): android.graphics.Bitmap? = try {
         val f = File(Books.dirCovers(this), m.id + ".img")
-        if (f.exists()) BitmapFactory.decodeFile(f.path) else null
+        if (f.exists()) {
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(f.path, opts)
+            opts.inSampleSize = 1
+            while (maxOf(opts.outWidth, opts.outHeight) / opts.inSampleSize > 800) opts.inSampleSize *= 2
+            opts.inJustDecodeBounds = false
+            BitmapFactory.decodeFile(f.path, opts)
+        } else null
     } catch (e: Exception) { null }
 }
 

@@ -1,0 +1,527 @@
+#quiet {
+  position: absolute;
+  bottom: 4%;
+  right: clamp(8px, 3vw, 40px);
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: #10131da6;
+  color: #fffcf4;
+  border: 1px solid #fffcf440;
+  backdrop-filter: blur(10px);
+}
+.quiet #tools,
+.quiet header,
+.quiet .lip,
+.quiet .meter,
+.quiet .archive {
+  display: none !important;
+}
+.quiet #quiet {
+  opacity: 0.36;
+  background: #10131d80;
+}
+.quiet #slash {
+  display: none;
+}
+@media (max-width: 530px) {
+  body #tools {
+    gap: 6px;
+    left: calc(50% - 18px);
+  }
+  body #tools #caption {
+    padding: 0 10px;
+    max-width: calc(100vw - 207px);
+    font-size: 12px;
+    letter-spacing: 0;
+  }
+}
+#stage {
+  touch-action: none;
+}
+body.minimal {
+  touch-action: auto;
+}
+.desk {
+  position: absolute;
+  inset: -50%;
+  transform-origin: 50% 50%;
+  will-change: transform;
+  background:
+    repeating-linear-gradient(87deg, #4b342005 0 1px, transparent 1px 6px),
+    radial-gradient(ellipse at 36% 27%, #fcf9f1 0%, #e3e2db 49%, #babebc);
+  box-shadow: inset 0 0 90px #54462d21;
+}
+.desk .paper {
+  top: 50%;
+  pointer-events: auto;
+  cursor: grab;
+}
+.desk .paper * {
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+.desk .paper button {
+  pointer-events: auto;
+}
+.desk .paper.stacked {
+  filter: brightness(0.963);
+}
+.lip {
+  position: absolute;
+  right: 0;
+  top: 43%;
+  border-radius: 14px 0 0 14px;
+  writing-mode: vertical-rl;
+  font-size: 12px;
+  letter-spacing: 3px;
+  padding: 18px 10px;
+  color: #fff9e5;
+  background: #414854e8;
+  box-shadow: 0 2px 12px #20180629;
+  cursor: ew-resize;
+}
+.lip.open {
+  visibility: hidden;
+}
+.meter {
+  position: absolute;
+  top: 15%;
+  left: 50%;
+  transform: translateX(-50%);
+  opacity: 0;
+  transition: opacity 0.25s;
+  padding: 7px 16px;
+  background: #222c36d4;
+  color: white;
+  border-radius: 30px;
+  pointer-events: none;
+}
+.meter.show {
+  opacity: 1;
+}
+.archive {
+  position: absolute;
+  right: 0;
+  top: max(80px, 12%);
+  bottom: max(72px, 12%);
+  width: min(47vw, 340px);
+  background: linear-gradient(90deg, #d1b688, #f4e3c6 6%, #f3e7d2);
+  color: #302c23;
+  z-index: 4;
+  box-shadow:
+    -10px 10px 36px #160c0640,
+    inset 3px 0 1px #80633e;
+  border: 1px solid #fff8e980;
+  border-right: none;
+  border-radius: 16px 0 0 16px;
+  padding: 12px 9px 14px 15px;
+  animation: slideDesk 0.25s ease-out;
+  display: flex;
+  flex-direction: column;
+}
+@keyframes slideDesk {
+  from {
+    transform: translateX(100%);
+  }
+}
+.drawerHead,
+.files > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.drawerHead {
+  border-bottom: 1px solid #52301145;
+  margin-bottom: 14px;
+}
+.drawerHead button,
+.files button + button {
+  width: 36px;
+  min-width: 36px;
+  font-size: 23px;
+  height: 46px;
+}
+.archive.drop {
+  outline: 4px solid #b78333;
+  filter: brightness(1.06);
+}
+.files {
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  color: #665849;
+  font-size: 13px;
+}
+.files > div {
+  padding-left: 9px;
+  border-radius: 5px;
+  background: #fffaf0;
+  box-shadow: 0 3px 6px #33241518;
+  margin-bottom: 9px;
+}
+.files button:first-child {
+  text-align: left;
+  overflow-wrap: anywhere;
+  padding: 12px 0;
+  flex: 1;
+  color: #302919;
+}
+.files > div.marked {
+  box-shadow: inset 0 0 0 2px #b77e39;
+}
+.directory {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  bottom: 12%;
+  transform: translateX(-50%);
+  padding: 12px;
+  width: min(92%, 510px);
+  max-height: 65%;
+  overflow: auto;
+  touch-action: pan-y;
+  background: #201b19f7;
+  color: #fff4dd;
+  border: 1px solid #e7c7835c;
+  border-radius: 18px;
+  box-shadow: 0 20px 64px #0c050680;
+  overscroll-behavior: contain;
+}
+body.antique {
+  touch-action: auto;
+}
+.directory button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 12px;
+  font-size: 15px;
+  border-radius: 9px;
+}
+.directory button[aria-current="true"] {
+  background: #f0cf8e27;
+}
+.directory small {
+  line-height: 1.8;
+  color: #eac592;
+  font-size: 13px;
+  display: block;
+  letter-spacing: 1px;
+}
+.directory span {
+  display: block;
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.plate {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  pointer-events: none;
+  line-height: 1.3;
+  color: #fff6d9;
+  font-weight: 600;
+  background: linear-gradient(
+    90deg,
+    #0d080500,
+    #0d080582 14%,
+    #0d080589 86%,
+    #0d080500
+  );
+  font-family: "Noto Serif CJK SC", "Songti SC", "SimSun", serif;
+  text-shadow:
+    0 1px 2px #080403,
+    0 0 4px #080403;
+  padding: 2px 1px;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+body.cli {
+  --mint: #80f5bd;
+  --dull: #82a59b;
+  --sea: #75cce3;
+  --line: #28413b;
+  background: #080f10;
+  color: #dcf5e9;
+}
+.cli #stage {
+  cursor: default;
+  background:
+    radial-gradient(ellipse at 42% 0, #10242180, transparent 81%),
+    repeating-linear-gradient(transparent 0 2px, #01060942 2px 3px);
+}
+.terminal {
+  position: absolute;
+  inset: clamp(76px, 12%, 134px) 5.6% max(14%, 94px);
+  max-width: 880px;
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font:
+    14px/1.5 Consolas,
+    "Roboto Mono",
+    monospace;
+  animation: ttyBoot 0.37s steps(18, end);
+}
+@keyframes ttyBoot {
+  from {
+    clip-path: inset(0 0 98%);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+.ttyTitle,
+.ttyPath,
+.terminal form {
+  display: flex;
+  align-items: center;
+}
+.ttyTitle {
+  gap: 15px;
+  color: var(--mint);
+  margin-bottom: 8px;
+}
+.ttyTitle svg {
+  filter: drop-shadow(0 0 8px #76fdac34);
+}
+.ttyTitle strong {
+  font-size: 20px;
+  letter-spacing: 2px;
+}
+.ttyTitle strong span,
+.ttyTitle code,
+.ttyPath button,
+.terminal form button {
+  color: var(--mint);
+}
+.ttyTitle small {
+  display: block;
+  letter-spacing: 2.2px;
+  font-size: 10px;
+  color: var(--dull);
+}
+.ttyTitle code,
+.ttyPath button {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.ttyPath {
+  white-space: pre;
+  min-height: 26px;
+}
+.ttyPath span {
+  color: var(--mint);
+}
+.ttyPath b {
+  color: var(--sea);
+}
+.ttyPath output {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ttyHelp {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px 22px;
+  padding: 5px 0;
+  color: var(--dull);
+  font-size: 13px;
+}
+.ttyHelp b {
+  color: var(--mint);
+}
+.ttyRows {
+  flex: 1;
+  min-height: 45px;
+  overflow: hidden;
+  touch-action: none;
+}
+.ttyHead,
+.ttyRows button {
+  display: grid;
+  grid-template-columns: 3.5em minmax(0, 1fr) 4.6em 4.6em;
+  text-align: left;
+  align-items: center;
+  width: 100%;
+  padding: 0 12px;
+}
+.ttyHead {
+  color: var(--dull);
+  border-block: 1px solid var(--line);
+  height: 34px;
+  font-size: 13px;
+}
+.ttyHead span:last-child,
+.ttyRows samp {
+  text-align: right;
+}
+.ttyRows button {
+  height: 45px;
+  border-left: 2px solid transparent;
+  font-size: 14px;
+}
+.ttyRows small,
+.ttyRows samp,
+.ttyRows em {
+  color: var(--dull);
+  font:
+    13px Consolas,
+    monospace;
+}
+.ttyRows em {
+  color: var(--sea);
+  font-style: normal;
+}
+.ttyRows span,
+.ttyRows em,
+.ttyStatus {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.ttyRows span {
+  padding-right: 10px;
+  font-size: 16px;
+}
+.ttyRows button:hover {
+  background: #79ffd910;
+}
+.ttyRows button[aria-current="true"] {
+  border-left-color: var(--mint);
+  background: linear-gradient(90deg, #5cffac34, #50ecb417);
+  color: var(--mint);
+}
+.ttyRows button[aria-current="true"] small {
+  color: var(--mint);
+}
+.ttyStatus {
+  color: var(--dull);
+  padding-top: 10px;
+  min-height: 32px;
+  border-top: 1px dashed var(--line);
+  font-size: 13px;
+}
+.terminal form {
+  flex: none;
+  gap: 12px;
+  height: 45px;
+  padding: 0 10px;
+  background: #0f211e;
+  border: 1px solid var(--line);
+  color: var(--mint);
+  font-size: 19px;
+}
+.terminal form:focus-within {
+  border-color: var(--mint);
+}
+.terminal input {
+  flex: 1;
+  background: none;
+  outline: none;
+  border: none;
+  font:
+    16px Consolas,
+    monospace;
+  color: #d3ffe8;
+  caret-color: var(--mint);
+  min-width: 0;
+  user-select: text;
+}
+.terminal input::placeholder {
+  color: #91afa5;
+  font-size: 14px;
+}
+.cli #tools button,
+.cli #quiet {
+  border-radius: 4px;
+  border-color: var(--line);
+  color: var(--mint);
+  background: #0d1a18;
+}
+.cli #tools #caption {
+  font: 14px monospace;
+}
+.cli header {
+  border-radius: 5px;
+  background: #0d1918;
+  color: #b4decb;
+  border-color: #314940;
+}
+.cli header .active,
+.cli #add {
+  border-radius: 3px;
+  background: #84efbd;
+  color: #0b2421;
+}
+.quiet .terminal {
+  inset: 6% 5.6% 10%;
+}
+@media (max-height: 600px) {
+  .ttyTitle,
+  .ttyHead,
+  .ttyStatus {
+    display: none;
+  }
+  .terminal {
+    gap: 4px;
+    bottom: 78px;
+    top: 74px;
+  }
+  .ttyHelp {
+    max-height: 74px;
+    overflow: auto;
+    touch-action: pan-y;
+  }
+}
+@media (max-width: 530px) {
+  .terminal {
+    inset: 82px 4% 96px;
+  }
+  .ttyHead,
+  .ttyRows button {
+    grid-template-columns: 3em minmax(0, 1fr) 4em 3.8em;
+    padding: 0 6px;
+  }
+  .ttyTitle svg {
+    width: 48px;
+  }
+  .ttyRows span {
+    font-size: 15px;
+  }
+  .ttyPath {
+    font-size: 13px;
+  }
+}
+
+.plate.onCover {
+  background: #100e0bcf;
+  border-radius: 2px;
+}
+.cli .ttyHead {
+  font-size: 14px;
+}
+@media (max-height: 600px) {
+  .cli:has(input:focus) #tools,
+  .cli:has(input:focus) #quiet {
+    display: none;
+  }
+  .cli:has(input:focus) .terminal {
+    bottom: 8px;
+  }
+}
+@media (max-width: 370px) {
+  .cli .ttyPath {
+    font-size: 12px;
+  }
+}

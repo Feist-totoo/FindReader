@@ -30,6 +30,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.widget.doAfterTextChanged
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import java.io.File
@@ -41,13 +42,14 @@ import java.util.Locale
 class ReaderActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_BOOK_ID = "book_id"
+        const val EXTRA_START_CHAPTER = "start_chapter"
         private val FONT_VALUES = intArrayOf(42, 46, 50, 54, 58, 62, 66, 70, 74, 78, 82, 86)
     }
 
     private lateinit var prefs: Prefs
     private var handle: Books.Handle? = null
-    private var metaChapter = 0
     private var curCi = 0
+    private var useRequestedChapter = true
 
     // 视图
     private lateinit var root: FrameLayout
@@ -83,9 +85,10 @@ class ReaderActivity : AppCompatActivity() {
     private lateinit var btnFindNext: TextView
     private lateinit var btnFindClose: ImageButton
     private var findBarOpen = false
-    private var lastSearchKeyword = ""
-    private var lastSearchChapter = -1
-    private var lastSearchOffset = -1
+    private var lastSearchHit: Books.SearchHit? = null
+    private val searchWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var searchTask: java.util.concurrent.Future<*>? = null
+    private var searchRequest = 0
 
     private var menuOpen = false
     private var settingsOpen = false
@@ -94,9 +97,16 @@ class ReaderActivity : AppCompatActivity() {
     private var subOpen = false
     private var drawerDesc = false
     private var chapterAdapter: ChapterAdapter? = null
+    private lateinit var bookmarks: ReaderBookmarkUi
+    private val bookmarkWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var bookmarkJump = 0
 
     // 自动阅读
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var progressScheduled = false
+    private val progressTick = Runnable { saveProgress() }
+    private data class SavedProgress(val anchor: ReadingAnchor, val ratio: Float, val ratioOnly: Boolean)
+    private var lastSavedProgress: SavedProgress? = null
     private var autoOn = false
     private var autoPaused = false
     private var autoSpeed = 1f
@@ -133,6 +143,7 @@ class ReaderActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        useRequestedChapter = savedInstanceState == null
         prefs = Prefs.get(this)
         ThemeSpec.refreshCustomThemes(this)
         setContentView(R.layout.activity_reader)
@@ -142,7 +153,11 @@ class ReaderActivity : AppCompatActivity() {
         val bookId = intent.getStringExtra(EXTRA_BOOK_ID)
             ?: intent.data?.let { uri -> importFromUri(uri) }
         if (bookId == null) { finish(); return }
-        openBook(bookId)
+        prefs = Prefs.forBook(this,bookId)
+        bookmarks = ReaderBookmarkUi(this, { handle }, { captureCurrentAnchor() }, { ThemeSpec.of(prefs.night,prefs.theme) }, { jumpBookmark(it) })
+        applyTheme()
+        if (intent.getStringExtra(EXTRA_BOOK_ID) != null) openBook(bookId)
+        else Toast.makeText(this, "正在导入…", Toast.LENGTH_SHORT).show()
         registerReceiver(batteryRx, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         mainHandler.post(clockTick)
         applyKeepScreen()
@@ -150,12 +165,18 @@ class ReaderActivity : AppCompatActivity() {
 
     private fun importFromUri(uri: android.net.Uri): String? {
         val name = queryName(uri) ?: "book.txt"
-        val meta = if (name.endsWith(".epub", true))
-            Books.importEpub(this, uri, name, null)
-        else Books.importTxt(this, uri, name, object : Books.ImportCallback {
+        val callback = object : Books.ImportCallback {
             override fun onHeadReady(id: String) {}
-            override fun onDone(id: String, ok: Boolean) { runOnUiThread { openBook(id) } }
-        })
+            override fun onDone(id: String, ok: Boolean) {
+                if (isFinishing || isDestroyed || handle != null) return
+                if (ok) openBook(id) else {
+                    Toast.makeText(this@ReaderActivity, "导入失败，请检查文件和剩余空间", Toast.LENGTH_LONG).show()
+                    finish()
+                }
+            }
+        }
+        val meta = if (name.endsWith(".epub", true)) Books.importEpub(this, uri, name, callback)
+            else Books.importTxt(this, uri, name, callback)
         return meta.id
     }
 
@@ -202,22 +223,41 @@ class ReaderActivity : AppCompatActivity() {
         scrollReader.setTapHandler()
         scrollReader.onTapCenter = { setMenu(!menuOpen) }
         scrollReader.onSideTap = { next -> if (prefs.pageMode == "scroll") scrollReader.scrollPage(next) }
+        scrollReader.onBookmarkPick = { ci,offset -> setAuto(false); bookmarks.pick(ci,offset) }
+        pagedReader.onBookmarkPick = { ci,offset -> setAuto(false); bookmarks.pick(ci,offset) }
         pagedReader.onTapCenter = { setMenu(!menuOpen) }
         pagedReader.onSideTap = { next -> pagedReader.turn(next) }
         pagedReader.onChapterBoundary = { forward ->
             if (forward) gotoChapter(curCi + 1)
             else gotoChapter(curCi - 1, atEnd = true)
         }
-        pagedReader.onPageChange = { _, _ -> updateBottomInfo() }
+        pagedReader.onPageChange = { _, _ ->
+            if (prefs.pageMode != "scroll") onReaderPositionChanged()
+        }
         scrollReader.onScrollRatio = { ci, _ ->
-            curCi = ci
-            updateBottomInfo()
+            if (prefs.pageMode == "scroll") {
+                curCi = ci
+                onReaderPositionChanged()
+            }
         }
 
         findViewById<ImageButton>(R.id.btnBack).setOnClickListener { finish() }
+        findViewById<TextView>(R.id.btnBookmark).setOnClickListener { setAuto(false); bookmarks.add() }
+        findViewById<TextView>(R.id.catalogBookmarks).setOnClickListener { setDrawer(false); bookmarks.show() }
+        findViewById<EditText>(R.id.catalogSearch).doAfterTextChanged { chapterAdapter?.filter(it.toString()) }
+        findViewById<TextView>(R.id.catalogCurrent).setOnClickListener {
+            findViewById<EditText>(R.id.catalogSearch).setText("")
+            chapterAdapter?.highlight(if(prefs.pageMode=="scroll") scrollReader.visibleChapter() else curCi)
+            chapterList.post { chapterAdapter?.scrollToCurrent() }
+            (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(drawer.windowToken,0)
+        }
         findViewById<ImageButton>(R.id.btnSearchText).setOnClickListener {
             setMenu(false)
             setFindBar(true)
+        }
+        etFindKeyword.doAfterTextChanged {
+            lastSearchHit = null
+            cancelFind()
         }
         btnFindNext.setOnClickListener { performFindNext() }
         btnFindClose.setOnClickListener { setFindBar(false) }
@@ -284,60 +324,80 @@ class ReaderActivity : AppCompatActivity() {
     private fun setFindBar(open: Boolean) {
         findBarOpen = open
         findBar.visibility = if (open) View.VISIBLE else View.GONE
+        val params = viewport.layoutParams as FrameLayout.LayoutParams
+        params.topMargin = if (open) findBar.layoutParams.height else 0
+        viewport.layoutParams = params
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         if (open) {
+            setAuto(false)
             applyTheme()
             etFindKeyword.requestFocus()
             etFindKeyword.selectAll()
             etFindKeyword.post { imm.showSoftInput(etFindKeyword, InputMethodManager.SHOW_IMPLICIT) }
         } else {
             imm.hideSoftInputFromWindow(etFindKeyword.windowToken, 0)
+            cancelFind()
+            lastSearchHit = null
             etFindKeyword.clearFocus()
-            scrollReader.clearHighlight()
-            pagedReader.clearHighlight()
+            if (prefs.pageMode == "scroll") {
+                scrollReader.clearHighlight()
+                pagedReader.setHighlight(-1, null)
+            } else {
+                pagedReader.clearHighlight()
+                scrollReader.setHighlight(-1, null)
+            }
         }
+    }
+
+    private fun cancelFind() {
+        searchRequest++
+        searchTask?.cancel(true)
+        searchTask = null
+        btnFindNext.isEnabled = true
     }
 
     private fun performFindNext() {
         val h = handle ?: return
-        val kw = etFindKeyword.text?.toString()?.trim().orEmpty()
-        if (kw.isEmpty()) {
+        if (searchTask != null) return
+        val keyword = etFindKeyword.text.toString().trim()
+        if (keyword.isEmpty()) {
             Toast.makeText(this, "请输入要查找的关键词", Toast.LENGTH_SHORT).show()
             return
         }
-        val curAnchor = captureCurrentAnchor()
-        val startCi: Int
-        val startOffset: Int
-        if (kw.equals(lastSearchKeyword, ignoreCase = true) && lastSearchChapter in 0 until h.chapters.size && lastSearchOffset >= 0) {
-            startCi = lastSearchChapter
-            startOffset = lastSearchOffset + kw.length
-        } else {
-            startCi = curAnchor.chapterIndex
-            startOffset = curAnchor.primaryCharOffset.coerceAtLeast(0)
-        }
-
-        val hit = h.findNext(kw, startCi, startOffset, wrapAround = true)
-        if (hit == null) {
-            Toast.makeText(this, "找不到“$kw”", Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        lastSearchKeyword = kw
-        lastSearchChapter = hit.chapterIndex
-        lastSearchOffset = hit.charOffsetInChapter
-        curCi = hit.chapterIndex
-
-        val hlRange = hit.charOffsetInChapter until (hit.charOffsetInChapter + hit.matchLength)
-        scrollReader.setHighlight(hit.chapterIndex, hlRange)
-        pagedReader.setHighlight(hit.chapterIndex, hlRange)
-
-        val targetAnchor = ReadingAnchor(hit.chapterIndex, hit.charOffsetInChapter, intArrayOf(hit.charOffsetInChapter))
-        relayoutWithAnchor(targetAnchor)
-        saveProgress()
-        chapterAdapter?.highlight(hit.chapterIndex)
-
+        val anchor = captureCurrentAnchor()
+        val previous = lastSearchHit
+        val ci = previous?.chapterIndex ?: anchor.chapterIndex
+        val offset = previous?.let { it.charOffsetInChapter + it.matchLength } ?: anchor.primaryCharOffset
+        val request = ++searchRequest
+        btnFindNext.isEnabled = false
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         imm.hideSoftInputFromWindow(etFindKeyword.windowToken, 0)
+
+        searchTask = searchWorker.submit {
+            val result = runCatching { h.findNext(keyword, ci, offset) }
+            mainHandler.post {
+                if (isFinishing || isDestroyed || handle !== h || !findBarOpen || request != searchRequest) return@post
+                searchTask = null
+                btnFindNext.isEnabled = true
+                val hit = result.getOrNull()
+                if (hit == null) {
+                    val message = when {
+                        result.isFailure -> "查找失败，请重试"
+                        h.meta.kind == "online" -> "已缓存章节中找不到“$keyword”"
+                        else -> "找不到“$keyword”"
+                    }
+                    Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+                    return@post
+                }
+
+                lastSearchHit = hit
+                val range = hit.charOffsetInChapter until (hit.charOffsetInChapter + hit.matchLength)
+                scrollReader.setHighlight(hit.chapterIndex, range)
+                pagedReader.setHighlight(hit.chapterIndex, range)
+                relayoutWithAnchor(ReadingAnchor(hit.chapterIndex, range.first, inBody = true))
+                chapterAdapter?.highlight(hit.chapterIndex)
+            }
+        }
     }
 
     /* ---------------- 打开书籍 / 恢复位置 ---------------- */
@@ -350,12 +410,24 @@ class ReaderActivity : AppCompatActivity() {
             return
         }
         handle = h
+        if (h.meta.kind == "online") OnlineBooks.listen(this) { id, loadedCi, error ->
+            if (!isFinishing && handle === h && id == h.meta.id) {
+                val anchor = captureCurrentAnchor()
+                if (prefs.pageMode == "scroll") scrollReader.refreshChapter(loadedCi)
+                else pagedReader.refreshChapter(loadedCi)
+                if (error != null && loadedCi == anchor.chapterIndex) {
+                    Toast.makeText(this, "章节加载失败，可从目录重试", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
         topTitle.text = h.meta.name
         drawerTitle.text = h.meta.name
         cover.text = h.title.take(8)
         curCi = h.meta.lastCi.coerceIn(0, (h.chapters.size - 1).coerceAtLeast(0))
-        metaChapter = curCi
-        applyReaderMode(initialOpen = true)
+        val selectedChapter = intent.getIntExtra(EXTRA_START_CHAPTER, -1)
+            .takeIf { useRequestedChapter && it in h.chapters.indices }
+        applyReaderMode(initialOpen = true, anchor = selectedChapter?.let { ReadingAnchor(it, 0) })
+        useRequestedChapter = false
         chapterAdapter = ChapterAdapter(h) { ci -> gotoChapter(ci, atEnd = false); setDrawer(false) }
         chapterList.layoutManager = LinearLayoutManager(this)
         chapterList.adapter = chapterAdapter
@@ -369,14 +441,37 @@ class ReaderActivity : AppCompatActivity() {
         else if (handle == null) { Toast.makeText(this, "解析失败", Toast.LENGTH_SHORT).show(); finish() }
     }
 
+    private fun jumpBookmark(mark: ReaderBookmark) {
+        val h=handle ?: return
+        val ci=if(h.meta.kind=="online" && mark.url.isNotBlank()) OnlineBooks.get(this,h.meta.id)?.chapters?.indexOfFirst { it.url==mark.url } ?: -1 else mark.chapter
+        if(ci !in h.chapters.indices) { Toast.makeText(this,"原章节已不在目录中",Toast.LENGTH_SHORT).show(); return }
+        val token=++bookmarkJump
+        setAuto(false); setMore(false); setDrawer(false); setMenu(false)
+        if(findBarOpen) setFindBar(false)
+        bookmarkWorker.execute {
+            val result=runCatching { if(h.meta.kind=="online") OnlineBooks.load(applicationContext,h.meta.id,ci) else h.chapterText(ci) }
+            runOnUiThread {
+                if(isDestroyed || isFinishing || token!=bookmarkJump) return@runOnUiThread
+                result.onSuccess { text ->
+                    val (offset,exact)=ReadingTools.locate(text,mark)
+                    val range=if(exact) offset until (offset+mark.quote.length) else null
+                    scrollReader.setHighlight(ci,range); pagedReader.setHighlight(ci,range)
+                    curCi=ci
+                    relayoutWithAnchor(ReadingAnchor(ci, offset, inBody = exact || offset > 0))
+                    if(!exact && mark.quote.isNotEmpty()) Toast.makeText(this,"原文有变化，已定位到原位置",Toast.LENGTH_SHORT).show()
+                }.onFailure { Toast.makeText(this,it.message ?: "章节加载失败",Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
+
     /**
      * 获取当前画面最上面三行文字对应的基准锚点 `ReadingAnchor`
      */
     private fun captureCurrentAnchor(): ReadingAnchor {
         return if (prefs.pageMode == "scroll") {
-            scrollReader.captureTopThreeLinesAnchor()
+            scrollReader.captureAnchor()
         } else {
-            pagedReader.captureTopThreeLinesAnchor()
+            pagedReader.captureAnchor()
         }
     }
 
@@ -387,16 +482,14 @@ class ReaderActivity : AppCompatActivity() {
         pagedReader.visibility = if (scroll) View.GONE else View.VISIBLE
         applyStyleToViews()
 
-        val targetAnchor = anchor ?: if (initialOpen && h.meta.lastCharOffset >= 0) {
-            ReadingAnchor(curCi, h.meta.lastCharOffset, intArrayOf(h.meta.lastCharOffset))
-        } else null
+        val targetAnchor = anchor ?: h.savedAnchor.takeIf { initialOpen }
 
         if (scroll) {
             scrollReader.handle = h
             scrollReader.tapSideEnabled = prefs.tapSidePage
             if (targetAnchor != null) {
                 curCi = targetAnchor.chapterIndex
-                scrollReader.openAt(targetAnchor.chapterIndex, h.meta.lastRatio, targetAnchor.primaryCharOffset)
+                scrollReader.openAt(targetAnchor.chapterIndex, h.meta.lastRatio, targetAnchor)
             } else {
                 scrollReader.openAt(curCi, h.meta.lastRatio)
             }
@@ -406,40 +499,26 @@ class ReaderActivity : AppCompatActivity() {
             pagedReader.animMode = prefs.pageMode // "ltr" 或 "rtl"
             if (targetAnchor != null) {
                 curCi = targetAnchor.chapterIndex
-                pagedReader.setChapter(targetAnchor.chapterIndex, targetAnchor.chapterIndex == metaChapter, anchor = targetAnchor)
+                pagedReader.setChapter(targetAnchor.chapterIndex, targetAnchor.chapterIndex == 0, anchor = targetAnchor)
             } else {
-                pagedReader.setChapter(curCi, curCi == metaChapter)
+                pagedReader.setChapter(curCi, curCi == 0)
                 pagedReader.setRatio(h.meta.lastRatio)
             }
         }
     }
 
-    /**
-     * 重排阅读界面（切换字号、行间距、段间距、页边距、字体、背景颜色/自定义皮肤时调用），
-     * 始终以画面中最上面三行文字 (`ReadingAnchor`) 作为基准定位，杜绝位置丢失或切换背景后内容不一致。
-     */
-    private fun relayout(keepPos: Boolean = true) {
-        val anchor = if (keepPos) captureCurrentAnchor() else null
-        relayoutWithAnchor(anchor)
-    }
-
-    private fun relayoutWithAnchor(anchor: ReadingAnchor?) {
+    private fun relayoutWithAnchor(anchor: ReadingAnchor) {
+        if (handle == null) return
+        val scroll = prefs.pageMode == "scroll"
+        val ratio = if (scroll) scrollReader.pendingRatio() else pagedReader.deferredRatio()
+        curCi = anchor.chapterIndex
         applyStyleToViews()
-        if (prefs.pageMode == "scroll") {
-            if (anchor != null) {
-                curCi = anchor.chapterIndex
-                scrollReader.relayout(anchor)
-            } else {
-                scrollReader.gotoChapter(curCi, atEnd = false)
-            }
+        if (scroll) {
+            scrollReader.relayout(anchor)
         } else {
             pagedReader.animMode = prefs.pageMode
-            if (anchor != null) {
-                curCi = anchor.chapterIndex
-                pagedReader.setChapter(anchor.chapterIndex, anchor.chapterIndex == metaChapter, anchor = anchor)
-            } else {
-                pagedReader.setChapter(curCi, curCi == metaChapter)
-            }
+            pagedReader.setChapter(curCi, curCi == 0, anchor = anchor.takeUnless { ratio != null && it.primaryCharOffset == 0 && !it.inBody })
+            if (ratio != null && anchor.primaryCharOffset == 0 && !anchor.inBody) pagedReader.setRatio(ratio)
         }
         updateBottomInfo()
     }
@@ -477,25 +556,37 @@ class ReaderActivity : AppCompatActivity() {
     private fun gotoChapter(ci: Int, atEnd: Boolean = false) {
         val h = handle ?: return
         if (ci !in 0 until h.chapters.size) return
+        if (h.meta.kind == "online") OnlineBooks.retry(this, h.meta.id, ci)
         curCi = ci
         if (prefs.pageMode == "scroll") {
             scrollReader.gotoChapter(ci, atEnd = atEnd)
         } else {
-            pagedReader.setChapter(ci, ci == metaChapter, atEnd = atEnd)
+            pagedReader.setChapter(ci, ci == 0, atEnd = atEnd)
         }
-        val ratio = if (atEnd) 1f else 0f
-        h.saveProgress(ci, ratio, if (atEnd) -1 else 0)
+        saveProgress()
         updateBottomInfo()
         chapterAdapter?.highlight(ci)
     }
 
-    private fun saveProgress() {
-        val h = handle ?: return
-        val anchor = captureCurrentAnchor()
-        val ci = if (prefs.pageMode == "scroll") scrollReader.visibleChapter() else curCi
-        val ratio = if (prefs.pageMode == "scroll") scrollReader.ratioOf(ci) else pagedReader.ratio()
-        h.saveProgress(ci, ratio, anchor.primaryCharOffset)
+    private fun onReaderPositionChanged() {
         updateBottomInfo()
+        if (!isFinishing && !progressScheduled) {
+            progressScheduled = true
+            mainHandler.postDelayed(progressTick, 800)
+        }
+    }
+
+    private fun saveProgress() {
+        progressScheduled = false
+        mainHandler.removeCallbacks(progressTick)
+        val h = handle ?: return
+        val scroll = prefs.pageMode == "scroll"
+        val anchor = captureCurrentAnchor()
+        val deferredRatio = if (scroll) scrollReader.pendingRatio() else pagedReader.deferredRatio()
+        val ratio = deferredRatio ?: if (scroll) scrollReader.ratioOf(anchor.chapterIndex) else pagedReader.ratio()
+        val progress = SavedProgress(anchor, ratio, deferredRatio != null)
+        if (progress == lastSavedProgress) return
+        if (h.saveProgress(progress.anchor, progress.ratio, progress.ratioOnly)) lastSavedProgress = progress
     }
 
     private fun updateBottomInfo() {
@@ -524,7 +615,7 @@ class ReaderActivity : AppCompatActivity() {
                 scrollReader.gotoChapter(ci, atEnd = false)
                 scrollReader.scrollToChapter(ci, within)
             } else {
-                pagedReader.setChapter(ci, ci == metaChapter)
+                pagedReader.setChapter(ci, ci == 0)
                 pagedReader.setRatio(within)
             }
         }
@@ -566,6 +657,9 @@ class ReaderActivity : AppCompatActivity() {
             val activeCi = if (prefs.pageMode == "scroll") scrollReader.visibleChapter() else curCi
             chapterAdapter?.highlight(activeCi)
             drawer.post { chapterAdapter?.scrollToCurrent() }
+        } else {
+            (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(drawer.windowToken,0)
+            findViewById<EditText>(R.id.catalogSearch).clearFocus()
         }
     }
 
@@ -595,6 +689,11 @@ class ReaderActivity : AppCompatActivity() {
         topTitle.setTextColor(t.fgMeta)
         findViewById<ImageButton>(R.id.btnBack).setColorFilter(t.menuIco)
         findViewById<ImageButton>(R.id.btnSearchText).setColorFilter(t.menuIco)
+        findViewById<TextView>(R.id.btnBookmark).setTextColor(t.menuIco)
+        findViewById<EditText>(R.id.catalogSearch).apply { setTextColor(t.fg); setHintTextColor(t.fgSub) }
+        findViewById<TextView>(R.id.catalogCurrent).setTextColor(t.accent)
+        findViewById<TextView>(R.id.catalogBookmarks).setTextColor(t.accent)
+        findViewById<TextView>(R.id.catalogCount).setTextColor(t.fgSub)
 
         // 查找关键词栏着色
         findBar.background = GradientDrawable().apply {
@@ -831,6 +930,18 @@ class ReaderActivity : AppCompatActivity() {
             sw.setOnCheckedChangeListener { _, c -> cb(c) }
             wrap.addView(sw, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL))
         }
+        body.addView(row("本书独立排版", null) { wrap ->
+            addSwitch(wrap,prefs.bookStyleEnabled) { enabled ->
+                val anchor=captureCurrentAnchor()
+                prefs.bookStyleEnabled=enabled
+                applyTheme(); applyReaderMode(anchor=anchor); buildMoreSheet()
+            }
+            (wrap.getChildAt(wrap.childCount-1) as? android.widget.Switch)?.apply {
+                contentDescription="本书独立排版"
+                isEnabled=handle?.meta?.let { it.kind!="online" || OnlineBooks.isAdded(this@ReaderActivity,it.id) } == true
+            }
+        })
+        body.addView(row("书签与摘录", null) { it.setOnClickListener { setMore(false); bookmarks.show() } })
         body.addView(row("音量键翻页", null) { addSwitch(it, prefs.volumePage) { c -> prefs.volumePage = c } })
         body.addView(row("点击左右两侧翻页", null) {
             addSwitch(it, prefs.tapSidePage) { c ->
@@ -1195,17 +1306,24 @@ class ReaderActivity : AppCompatActivity() {
             drawerOpen -> setDrawer(false)
             menuOpen -> setMenu(false)
             autoOn -> setAuto(false)
-            else -> { saveProgress(); super.onBackPressed() }
+            else -> super.onBackPressed()
         }
     }
 
     override fun onPause() {
         super.onPause()
+        cancelFind()
+        if (autoOn) setAuto(false)
         saveProgress()
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        OnlineBooks.unlisten(this)
+        bookmarkJump++
+        cancelFind()
+        searchWorker.shutdownNow()
+        bookmarkWorker.shutdownNow()
         handle?.close()
         mainHandler.removeCallbacksAndMessages(null)
         try { unregisterReceiver(batteryRx) } catch (e: Exception) { }
@@ -1215,16 +1333,20 @@ class ReaderActivity : AppCompatActivity() {
     inner class ChapterAdapter(private val h: Books.Handle, private val onClick: (Int) -> Unit) :
         RecyclerView.Adapter<ChapterAdapter.VH>() {
         private var order = (0 until h.chapters.size).toMutableList()
+        private val titles=h.chapters.map { it.title }
+        private var query=""
         fun reverse(desc: Boolean) {
-            order = if (desc) order.sortedDescending().toMutableList() else order.sorted().toMutableList()
+            order = ReadingTools.catalogue(titles,query,desc).toMutableList()
+            findViewById<TextView>(R.id.catalogCount).text="${order.size} / ${titles.size}"
             notifyDataSetChanged()
         }
+        fun filter(value: String) { query=value; reverse(drawerDesc); chapterList.scrollToPosition(0) }
         fun highlight(ci: Int) { curCi = ci; notifyDataSetChanged() }
         fun scrollToCurrent() {
             val idx = order.indexOf(curCi)
             if (idx >= 0) (chapterList.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(idx, chapterList.height / 3)
         }
-        inner class VH(v: View) : RecyclerView.ViewHolder(v) { val tv: TextView = v.findViewById(R.id.chapterName) }
+        inner class VH(v: View) : RecyclerView.ViewHolder(v) { val tv: TextView = v.findViewById(R.id.chapterName); val cached: TextView=v.findViewById(R.id.chapterCache) }
         override fun onCreateViewHolder(p: ViewGroup, vt: Int): VH =
             VH(layoutInflater.inflate(R.layout.item_chapter, p, false))
         override fun getItemCount() = order.size
@@ -1234,7 +1356,9 @@ class ReaderActivity : AppCompatActivity() {
             vh.tv.text = h.chapters[ci].title
             vh.tv.setTextColor(if (ci == curCi) t.accent else t.fg)
             vh.tv.paint.isFakeBoldText = ci == curCi
-            vh.tv.setOnClickListener { onClick(ci) }
+            vh.cached.text=if(h.meta.kind!="online" || OnlineBooks.isCached(this@ReaderActivity,h.meta.id,ci)) "已缓存" else ""
+            vh.cached.setTextColor(t.fgSub)
+            vh.itemView.setOnClickListener { onClick(ci) }
         }
     }
 }

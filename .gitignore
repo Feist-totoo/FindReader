@@ -53,3 +53,26 @@ render.experimental.xml
 Thumbs.db
 ehthumbs.db
 Desktop.ini
+
+# Browser extension tooling and generated packages
+node_modules/
+firefox-reader/dist/
+output/playwright/
+.playwright-cli/
+__pycache__/
+*.pyc
+
+# Local recordings, packaged releases, diagnostic captures and site probes
+/output/
+/dist/
+/firefox-reader/output/
+/tools/source-mcp/evidence/
+/sources/*.probe.*
+/art/retired-halls/
+.env
+.env.*
+!.env.example
+keystore.properties
+signing.properties
+/art/validation-1.1.0/
+/art/validation-1.3.0/

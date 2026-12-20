@@ -40,6 +40,7 @@ class PagedView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = n
     var tapSideEnabled = false
     var onSideTap: ((Boolean) -> Unit)? = null
     var onChapterBoundary: ((forward: Boolean) -> Unit)? = null
+    var onBookmarkPick: ((Int,Int) -> Unit)? = null
 
     /**
      * 翻页方向模式：
@@ -61,6 +62,7 @@ class PagedView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = n
     private var showMeta = false
     private var pendingRatio: Float? = null
     private var pendingAnchor: ReadingAnchor? = null
+    private var layoutAnchor: ReadingAnchor? = null
     private var pendingAtEnd: Boolean = false
 
     private var highlightChapter = -1
@@ -73,6 +75,15 @@ class PagedView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = n
 
     private val gesture = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent): Boolean = true
+        override fun onLongPress(e: MotionEvent) {
+            dragging=false; dragOffset=0f; invalidate()
+            val l=layout ?: return
+            val pg=pages.getOrNull(curPage) ?: return
+            val y=(e.y-8.dp(context)+l.getLineTop(pg[0])).toInt()
+            val line=l.getLineForVertical(y).coerceIn(pg[0],(pg[1]-1).coerceAtLeast(pg[0]))
+            val formatted=l.getOffsetForHorizontal(line,e.x-style.marginXPx)
+            onBookmarkPick?.invoke(curChapter,formattedChapter?.toRawOffset(formatted) ?: 0)
+        }
         override fun onSingleTapUp(e: MotionEvent): Boolean {
             val w = width
             if (tapSideEnabled && e.x < w * 0.32f) {
@@ -128,61 +139,27 @@ class PagedView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = n
         if (highlightRange != null) {
             highlightChapter = -1
             highlightRange = null
-            val anchor = captureTopThreeLinesAnchor()
+            val anchor = captureAnchor()
             setChapter(curChapter, showMeta, anchor = anchor)
         }
     }
 
-    /**
-     * 捕获当前页最上面三行文字的精确锚点 `ReadingAnchor`
-     */
-    fun captureTopThreeLinesAnchor(): ReadingAnchor {
-        val l = layout
-        val fmt = formattedChapter
-        val pg = pages.getOrNull(curPage)
-        if (l == null || fmt == null || pg == null || l.lineCount == 0) {
-            val fallbackOffset = pendingAnchor?.primaryCharOffset ?: 0
-            return ReadingAnchor(curChapter, fallbackOffset, intArrayOf(fallbackOffset))
-        }
-        val startLine = pg[0].coerceIn(0, l.lineCount - 1)
-        val endLineExclusive = pg[1].coerceIn(startLine + 1, l.lineCount)
-        // 如果第 0 页顶部是元信息/章节标题行，优先取当前页最上面三行中属于正文或紧随其后的首行偏移
-        val lineCountOnPage = (endLineExclusive - startLine).coerceAtLeast(1)
-        val sampleCount = minOf(3, lineCountOnPage)
-        val offsets = IntArray(sampleCount) { i ->
-            val lineIdx = startLine + i
-            fmt.toRawOffset(l.getLineStart(lineIdx))
-        }
-        // 若第一行在标题区（rawOffset == 0）但第 2/3 行已经进入正文，且当前不是第 0 页，取首个非零偏移
-        val primary = if (curPage == 0) {
-            offsets[0]
-        } else {
-            offsets.firstOrNull { it > 0 } ?: offsets[0]
-        }
-        return ReadingAnchor(curChapter, primary, offsets, 0)
+    fun captureAnchor(): ReadingAnchor {
+        pendingAnchor?.let { return it }
+        layoutAnchor?.let { return it }
+        val l = layout ?: return ReadingAnchor(curChapter, 0)
+        val fmt = formattedChapter ?: return ReadingAnchor(curChapter, 0)
+        val startLine = pages.getOrNull(curPage)?.get(0) ?: return ReadingAnchor(curChapter, 0)
+        val offset = l.getLineStart(startLine)
+        return ReadingAnchor(curChapter, fmt.toRawOffset(offset), inBody = offset >= fmt.bodyFormattedStart)
     }
 
-    fun restoreAnchor(anchor: ReadingAnchor) {
-        if (curChapter != anchor.chapterIndex || layout == null) {
-            setChapter(anchor.chapterIndex, anchor.chapterIndex == 0 && showMeta, anchor = anchor)
-            return
-        }
-        val l = layout
-        val fmt = formattedChapter
-        if (l == null || fmt == null || width == 0 || height == 0) {
-            pendingAnchor = anchor
-            return
-        }
-        pendingAnchor = null
-        if (anchor.primaryCharOffset <= 0) {
-            setPage(0)
-            return
-        }
-        val targetFmtOffset = fmt.toFormattedOffset(anchor.primaryCharOffset)
-        val lineStarts = IntArray(l.lineCount) { i -> l.getLineStart(i) }
-        val lineEnds = IntArray(l.lineCount) { i -> l.getLineEnd(i) }
-        val pageIdx = ChapterTextFormatter.findPageForFormattedOffset(pages, lineStarts, lineEnds, targetFmtOffset)
-        setPage(pageIdx)
+    private fun pageFor(anchor: ReadingAnchor): Int {
+        val l = layout ?: return 0
+        val fmt = formattedChapter ?: return 0
+        if (!anchor.inBody && anchor.primaryCharOffset == 0) return 0
+        val line = l.getLineForOffset(fmt.toFormattedOffset(anchor.primaryCharOffset))
+        return pages.indexOfFirst { line >= it[0] && line < it[1] }.coerceAtLeast(0)
     }
 
     fun setChapter(ci: Int, withMeta: Boolean, atEnd: Boolean = false, anchor: ReadingAnchor? = null) {
@@ -190,15 +167,12 @@ class PagedView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = n
         if (ci !in 0 until h.chapters.size) return
         curChapter = ci
         showMeta = withMeta
-        if (anchor != null) {
-            pendingAnchor = anchor
-            pendingRatio = null
-            pendingAtEnd = false
-        } else if (atEnd) {
-            pendingAtEnd = true
-            pendingAnchor = null
-            pendingRatio = null
-        }
+        pendingAnchor = anchor
+        pendingAtEnd = atEnd
+        pendingRatio = null
+        layoutAnchor = anchor
+        dragOffset = 0f
+        dragging = false
 
         if (width == 0 || height == 0) {
             layout = null
@@ -214,6 +188,7 @@ class PagedView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = n
         val contentW = (width - st.marginXPx * 2).coerceAtLeast(120)
 
         val rawBody = h.chapterText(ci)
+        val hasBody = h.meta.kind != "online" || OnlineBooks.cached(context, h.meta.id, ci) != null
         val hlRange = if (ci == highlightChapter) highlightRange else null
         val formatted = ChapterTextFormatter.format(
             rawBody = rawBody,
@@ -241,11 +216,11 @@ class PagedView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = n
         when {
             pendingAnchor != null -> {
                 val a = pendingAnchor!!
-                pendingAnchor = null
-                restoreAnchor(a)
+                if (hasBody) pendingAnchor = null
+                curPage = pageFor(a)
             }
             pendingAtEnd -> {
-                pendingAtEnd = false
+                if (hasBody) pendingAtEnd = false
                 curPage = (pages.size - 1).coerceAtLeast(0)
             }
             pendingRatio != null -> {
@@ -264,18 +239,32 @@ class PagedView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = n
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (handle == null || w <= 0 || h <= 0) return
-        val savedAnchor = pendingAnchor ?: if (layout != null) captureTopThreeLinesAnchor() else null
         val savedRatio = pendingRatio
         val savedAtEnd = pendingAtEnd
+        val savedAnchor = pendingAnchor ?: layoutAnchor ?: if (layout != null && savedRatio == null && !savedAtEnd) {
+            captureAnchor()
+        } else null
         setChapter(curChapter, showMeta, atEnd = savedAtEnd, anchor = savedAnchor)
         if (savedAnchor == null && !savedAtEnd && savedRatio != null) {
             setRatio(savedRatio)
         }
     }
 
+    fun refreshChapter(ci: Int) {
+        if (ci != curChapter) return
+        val anchor = captureAnchor()
+        val ratio = pendingRatio
+        val atEnd = pendingAtEnd
+        setChapter(ci, showMeta, atEnd, anchor.takeIf { ratio == null && !atEnd })
+        if (ratio != null) setRatio(ratio)
+    }
+
+    fun deferredRatio(): Float? = if (pendingAtEnd) 1f else pendingRatio
+
     fun setRatio(progress: Float) {
         val value = progress.coerceIn(0f, 1f)
-        if (layout == null || width == 0 || height == 0) {
+        if (layout == null || width == 0 || height == 0 ||
+            handle?.meta?.let { it.kind == "online" && OnlineBooks.cached(context, it.id, curChapter) == null } == true) {
             pendingRatio = value
         } else {
             pendingRatio = null
@@ -318,6 +307,7 @@ class PagedView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = n
         if (dragging && abs(dragOffset) > 0.5f) {
             c.translate(dragOffset * 0.45f, 0f)
         }
+        c.clipRect(0f, l.getLineTop(pg[0]).toFloat(), width.toFloat(), l.getLineTop(pg[1]).toFloat())
         l.draw(c)
         c.restore()
 
@@ -373,6 +363,7 @@ class PagedView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = n
             onChapterBoundary?.invoke(false)
             return
         }
+        layoutAnchor = null
         curPage += if (next) 1 else -1
         dragOffset = 0f
         animate().cancel()
@@ -383,6 +374,7 @@ class PagedView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = n
     fun pageCount(): Int = pages.size
 
     fun setPage(k: Int) {
+        layoutAnchor = null
         curPage = k.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
         invalidate()
         onPageChange?.invoke(curPage, pages.size)

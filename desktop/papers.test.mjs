@@ -1,0 +1,137 @@
+import assert from "node:assert/strict";
+import { papers, paperHold } from "../app/src/main/assets/atlas/papers.js";
+
+const start = { x: 200, y: 400, timeStamp: 100 };
+assert.equal(
+  paperHold(start, {
+    timeStamp: 760,
+    getCoalescedEvents: () => [
+      { clientX: 201, clientY: 402, timeStamp: 120 },
+      { clientX: 201, clientY: 350, timeStamp: 185 },
+    ],
+  }),
+  false,
+);
+assert.equal(paperHold(start, { timeStamp: 670 }), true);
+assert.equal(paperHold(start, { timeStamp: 381 }), false);
+
+// A compact DOM shim. Hit testing, event dispatch and layout are also
+// exercised separately in the packaged desktop app.
+const node = () => ({
+  children: [],
+  style: {},
+  dataset: {},
+  classList: { add() {}, remove() {}, toggle() {} },
+  setAttribute() {},
+  remove() {},
+  scrollIntoView() {},
+  getAnimations() {
+    return [];
+  },
+  animate(frames) {
+    this.frames = frames;
+    return {};
+  },
+  replaceChildren() {
+    this.children = [];
+  },
+  append(...els) {
+    this.children.push(...els);
+  },
+  set innerHTML(v) {
+    this.children = v.startsWith("<button") ? [node(), node()] : [];
+  },
+  querySelector() {
+    return node();
+  },
+  contains(el) {
+    return this.children.includes(el);
+  },
+  closest(sel) {
+    return sel === ".paper" && this.className === "paper" ? this : null;
+  },
+  offsetWidth: 280,
+  offsetHeight: 450,
+  getBoundingClientRect() {
+    return { left: 120, right: 400, top: 92, bottom: 704 };
+  },
+});
+globalThis.innerWidth = 400;
+globalThis.innerHeight = 800;
+const stage = node();
+const card = (k = 0) => stage.children[0].children[k];
+let hit = 0,
+  selected = -1,
+  index,
+  saved;
+globalThis.document = {
+  createElement: node,
+  body: node(),
+  elementFromPoint: () => card(hit),
+};
+globalThis.sessionStorage = { setItem() {} };
+globalThis.localStorage = {
+  getItem: () => saved,
+  setItem: (key, value) => {
+    saved = value;
+  },
+};
+const books = Array.from({ length: 12 }, (_, i) => ({
+  id: String(i),
+  title: "书籍" + i,
+  count: 1,
+}));
+const input = {
+  stage,
+  books,
+  mode: "minimal",
+  initial: 0,
+  label: (s) => (index = parseInt(s)),
+  select: (i) => (selected = i),
+};
+let deck = papers(input);
+function swipe(x, y, held = false, vx = 0, vy = 0) {
+  deck.start({ x: 200, y: 400 });
+  if (held) deck.lift();
+  deck.drag(x, y);
+  deck.release(x, y, { held, vx, vy });
+}
+swipe(100, 100, true, 0.42, 0.28);
+assert.equal(index, 1);
+const pose = card().style.transform;
+assert.match(pose, /rotate\(-?[1-9]/);
+assert.equal(card().frames.length, 33);
+hit = 1;
+deck.start({ x: 181, y: 410 });
+deck.tap({ x: 181, y: 410 }, false);
+assert.equal(selected, 1);
+swipe(-100, -34, true);
+assert.equal(index, 2);
+assert.equal(card(1).style.transform, pose);
+hit = 0;
+swipe(0, -200);
+assert.equal(index, 1);
+assert.equal(card().style.transform, pose);
+swipe(0, 210);
+assert.equal(index, 2);
+assert.match(card().style.transform, /translate\(0px,0px\)/);
+swipe(0, -13);
+assert.equal(index, 2);
+swipe(4, -27, false, 0, -0.95);
+assert.equal(index, 1);
+deck.pinch(200, 400, 200, 400, 5);
+assert.equal(stage.children[2].textContent, "200%");
+deck.pinch(200, 400, 200, 400, 0.14);
+assert.equal(stage.children[2].textContent, "100%");
+swipe(192, 0, true);
+assert.deepEqual(JSON.parse(saved).archive, ["0"]);
+deck.dispose();
+stage.replaceChildren();
+deck = papers(input);
+deck.focus(0);
+assert.equal(document.body.children.at(-1).hidden, false);
+assert.ok(!stage.children[0].children.some((el) => el.dataset.index === 0));
+deck.dispose();
+console.log(
+  "Desk placement, inertial rotation, lower card selection, zoom, archive and restore OK",
+);

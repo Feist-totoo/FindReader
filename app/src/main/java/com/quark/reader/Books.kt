@@ -10,11 +10,9 @@ import org.json.JSONObject
 import java.io.BufferedOutputStream
 import java.io.DataOutputStream
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.RandomAccessFile
-import java.nio.charset.Charset
 import java.util.concurrent.Executors
 
 /**
@@ -46,7 +44,7 @@ object Books {
     private val RE_TITLE = Regex("""^\s*(?:书名|书\s*名)[：:]\s*(.+)$""")
     private val RE_AUTHOR = Regex("""^\s*作者[：:]\s*(.+)$""")
     private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "books-io").apply { isDaemon = true } }
-    private val main = Handler(Looper.getMainLooper())
+    private val main by lazy { Handler(Looper.getMainLooper()) }
     private val SPINE_COLORS = intArrayOf(
         0xFF8C4A32.toInt(), 0xFF3E5A44.toInt(), 0xFF324A66.toInt(), 0xFF9C6B3C.toInt(),
         0xFF8A713C.toInt(), 0xFF5C4128.toInt(), 0xFF6B4A56.toInt(), 0xFF2F5550.toInt()
@@ -105,6 +103,9 @@ object Books {
             private set
         var totalChars = 0L
             private set
+        private var chapterUrls = emptyList<String>()
+        var savedAnchor: ReadingAnchor? = null
+            private set
         val title get() = meta.title
         val author get() = meta.author
 
@@ -115,30 +116,49 @@ object Books {
                 meta.lastCi = prog.optInt("ci", meta.lastCi)
                 meta.lastRatio = prog.optDouble("ratio", meta.lastRatio.toDouble()).toFloat()
                 meta.lastCharOffset = prog.optInt("charOffset", meta.lastCharOffset)
+                val url = prog.optString("chapterUrl")
+                val index = if (url.isBlank()) -1 else chapterUrls.indexOf(url)
+                if (index >= 0) {
+                    meta.lastCi = index
+                } else if (url.isNotBlank()) {
+                    meta.lastCharOffset = -1
+                    meta.lastRatio = 0f
+                }
+            }
+            if (meta.lastCi in chapters.indices && meta.lastCharOffset >= 0) {
+                savedAnchor = ReadingAnchor(
+                    meta.lastCi, meta.lastCharOffset,
+                    firstLineTopOffsetPx = prog?.optInt("lineOffsetPx", Int.MIN_VALUE)?.takeUnless { it == Int.MIN_VALUE },
+                    inBody = prog?.optBoolean("inBody", meta.lastCharOffset > 0) ?: (meta.lastCharOffset > 0)
+                )
             }
         }
 
         fun reloadIndex(): Int {
+            if (meta.kind == "online") {
+                val onlineChapters = OnlineBooks.get(ctx, meta.id)?.chapters.orEmpty()
+                chapterUrls = onlineChapters.map { it.url }
+                chapters = onlineChapters.map { Chapter(it.title, 0, 1) }.toMutableList()
+                prefix = LongArray(chapters.size + 1) { it.toLong() }; totalChars = chapters.size.toLong()
+                return chapters.size
+            }
             val idx = File(dirCache(ctx), meta.id + ".json")
             if (!idx.exists()) return chapters.size
             try {
-                val o = JSONObject(idx.readText())
-                val ver = o.optInt("version", 1)
+                val list = mutableListOf<Chapter>()
+                val ver = readIndex(idx, list::add)
                 if (ver < INDEX_VERSION && meta.kind == "txt" && file.exists()) {
                     rebuildTxtIndexInPlace(idx, meta.name)
+                    list.clear()
+                    readIndex(idx, list::add)
                 }
-                val o2 = JSONObject(idx.readText())
-                val arr = o2.optJSONArray("chapters") ?: JSONArray()
-                val list = mutableListOf<Chapter>()
-                var acc = 0L
-                val pre = mutableListOf(0L)
-                for (i in 0 until arr.length()) {
-                    val c = arr.getJSONObject(i)
-                    val ch = Chapter(c.getString("t"), c.getLong("o"), c.getInt("l"))
-                    list.add(ch); acc += ch.len; pre.add(acc)
-                }
-                chapters = list; prefix = pre.toLongArray(); totalChars = acc
-                meta.totalChars = acc; meta.chapterCount = list.size
+                val pre = LongArray(list.size + 1)
+                list.forEachIndexed { i, ch -> pre[i + 1] = pre[i] + ch.len }
+                chapters = list
+                prefix = pre
+                totalChars = pre.last()
+                meta.totalChars = totalChars
+                meta.chapterCount = list.size
             } catch (e: Exception) {
                 Log.e("Books", "reloadIndex", e)
             }
@@ -147,9 +167,8 @@ object Books {
 
         private fun rebuildTxtIndexInPlace(idx: File, defaultName: String) {
             try {
-                val rawText = file.readText(Charsets.UTF_8)
                 val tmpOut = File(file.parentFile, file.name + ".rebuild")
-                parseAndWriteNormalizedTxt(rawText.byteInputStream(Charsets.UTF_8), tmpOut, idx, defaultName)
+                parseAndWriteNormalizedTxt(file.inputStream(), tmpOut, idx, defaultName)
                 if (tmpOut.exists() && tmpOut.length() > 0) {
                     synchronized(this) { raf?.close(); raf = null }
                     tmpOut.copyTo(file, overwrite = true)
@@ -161,6 +180,7 @@ object Books {
         }
 
         fun chapterText(ci: Int): String {
+            if (meta.kind == "online") return OnlineBooks.text(ctx, meta.id, ci)
             if (ci < 0 || ci >= chapters.size) return ""
             val ch = chapters[ci]
             if (ch.len <= 0) return ""
@@ -168,7 +188,7 @@ object Books {
             synchronized(this) {
                 if (raf == null) raf = RandomAccessFile(file, "r")
                 val safeOffset = ch.offset.coerceIn(0L, file.length().coerceAtLeast(0L))
-                val avail = (file.length() - safeOffset).toInt().coerceAtLeast(0)
+                val avail = (file.length() - safeOffset).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
                 val toRead = ch.len.coerceAtMost(avail)
                 if (toRead <= 0) return ""
                 raf!!.seek(safeOffset)
@@ -188,7 +208,8 @@ object Books {
 
             // 1. 搜索当前章节 startCharOffset 之后的内容，以及后续章节
             for (ci in safeStartCh until totalCh) {
-                val text = chapterText(ci)
+                if (Thread.currentThread().isInterrupted) return null
+                val text = if (meta.kind == "online") OnlineBooks.cached(ctx, meta.id, ci).orEmpty() else chapterText(ci)
                 val fromIdx = if (ci == safeStartCh) startCharOffset.coerceAtLeast(0) else 0
                 if (fromIdx <= text.length) {
                     val idx = text.indexOf(q, fromIdx, ignoreCase = true)
@@ -200,7 +221,8 @@ object Books {
             // 2. 如允许循环，从第 0 章搜到 safeStartCh 的 startCharOffset 之前
             if (wrapAround) {
                 for (ci in 0..safeStartCh) {
-                    val text = chapterText(ci)
+                    if (Thread.currentThread().isInterrupted) return null
+                    val text = if (meta.kind == "online") OnlineBooks.cached(ctx, meta.id, ci).orEmpty() else chapterText(ci)
                     val idx = text.indexOf(q, 0, ignoreCase = true)
                     if (idx >= 0 && (ci < safeStartCh || idx < startCharOffset || startCharOffset < 0)) {
                         return buildHit(ci, text, idx, q.length)
@@ -219,12 +241,23 @@ object Books {
 
         fun close() { synchronized(this) { raf?.close(); raf = null } }
 
-        fun saveProgress(ci: Int, ratio: Float, charOffset: Int = -1) {
-            meta.lastCi = ci
-            meta.lastRatio = ratio.coerceIn(0f, 1f)
-            if (charOffset >= 0) meta.lastCharOffset = charOffset
-            Prefs.get(ctx).writeProgress(meta.id, ci, 0, meta.lastRatio, meta.lastCharOffset)
-            upsertMeta(ctx, meta)
+        fun saveProgress(anchor: ReadingAnchor, ratio: Float, ratioOnly: Boolean = false): Boolean {
+            val ci = anchor.chapterIndex
+            if (ci !in chapters.indices) return false
+            if (meta.kind == "online" && OnlineBooks.cached(ctx, meta.id, ci) == null) return false
+            val offset = if (ratioOnly) -1 else anchor.primaryCharOffset
+            val progress = ratio.coerceIn(0f, 1f)
+            if (meta.kind == "online" && !OnlineBooks.isAdded(ctx, meta.id)) {
+                meta.lastCi = ci
+                meta.lastRatio = progress
+                meta.lastCharOffset = offset
+                return true
+            }
+            Prefs.get(ctx).writeProgress(
+                meta.id, ci, 0, progress, offset,
+                anchor.firstLineTopOffsetPx.takeUnless { ratioOnly }, anchor.inBody && !ratioOnly, chapterUrls.getOrNull(ci)
+            )
+            return true
         }
 
         fun progress(ci: Int, ratio: Float): Float {
@@ -261,152 +294,81 @@ object Books {
         Prefs.get(ctx).saveBookList(arr)
     }
 
-    fun upsertMeta(ctx: Context, m: Meta) {
+    @Synchronized fun upsertMeta(ctx: Context, m: Meta) {
         val list = listMeta(ctx).filter { it.id != m.id }.toMutableList()
         list.add(m); persistList(ctx, list)
     }
 
     fun removeMeta(ctx: Context, id: String) {
-        persistList(ctx, listMeta(ctx).filter { it.id != id })
+        synchronized(this) { persistList(ctx, listMeta(ctx).filter { it.id != id }) }
         File(dirBooks(ctx), "$id.txt").delete()
         File(dirCache(ctx), "$id.json").delete()
         File(dirCovers(ctx), "$id.img").delete()
-        Prefs.get(ctx).clearProgress(id)
+        Prefs.get(ctx).clearBookData(id)
+        if (id.startsWith("net_")) OnlineBooks.remove(ctx, id)
     }
 
     fun open(ctx: Context, id: String): Handle? =
-        listMeta(ctx).firstOrNull { it.id == id }?.let { Handle(ctx, it) }
+        (listMeta(ctx).firstOrNull { it.id == id } ?: OnlineBooks.get(ctx, id)?.meta)?.let { Handle(ctx, it) }
 
     /* ============ TXT 流式导入与章节精确偏移写出 ============ */
     interface ImportCallback { fun onHeadReady(id: String); fun onDone(id: String, ok: Boolean) }
 
-    internal data class ParsedChapter(val title: String, val body: String)
-    internal data class ParsedBookResult(val title: String, val author: String, val chapters: List<Chapter>)
-
-    /**
-     * 解析文本行流并生成章节列表（纯函数逻辑，便于单元测试与流式写入共用）
-     */
-    internal fun parseLinesToChapters(lines: Sequence<String>, defaultName: String): Triple<String, String, List<ParsedChapter>> {
-        var curTitle: String? = null
-        val sb = StringBuilder()
-        var lineCount = 0
+    internal fun parseAndWriteNormalizedTxt(ins: InputStream, out: File, idx: File, defaultName: String): Pair<String, String> {
+        var count = 0
         var title = ""
         var author = ""
-        val chapters = mutableListOf<ParsedChapter>()
-
-        fun flush() {
-            val t = curTitle ?: return
-            val content = sb.toString().trim()
-            if (content.isNotEmpty()) {
-                chapters.add(ParsedChapter(t, content))
-            } else if (t != "前言") {
-                // 即使某章只有标题没有正文（或空章），也保留章节防止跳章丢失
-                chapters.add(ParsedChapter(t, "（本章无正文）"))
-            }
-            sb.clear()
-        }
-
-        for (raw in lines) {
-            val line = raw.removeSuffix("\r")
-            lineCount++
-            if (lineCount <= 60) {
-                if (title.isEmpty()) RE_TITLE.find(line)?.let { title = it.groupValues[1].trim() }
-                if (author.isEmpty()) RE_AUTHOR.find(line)?.let { author = it.groupValues[1].trim() }
-            }
-            val s = line.trimEnd()
-            val trimmed = s.trim()
-            if (isChapterTitleLine(trimmed)) {
-                flush()
-                curTitle = trimmed
-            } else if (curTitle != null || trimmed.isNotEmpty()) {
-                if (curTitle == null) {
-                    // 跳过开头紧跟的书名/作者元数据行，不重复塞入前言正文
-                    if (lineCount <= 10 && (RE_TITLE.matches(trimmed) || RE_AUTHOR.matches(trimmed))) continue
-                    curTitle = "前言"
-                }
-                if (sb.isNotEmpty()) sb.append('\n')
-                sb.append(trimmed.removePrefix("　　").trimStart())
-            }
-        }
-        flush()
-        if (chapters.isEmpty()) {
-            chapters.add(ParsedChapter(title.ifEmpty { defaultName }, ""))
-        }
-        return Triple(title.ifEmpty { defaultName }, author.ifEmpty { "佚名" }, chapters)
-    }
-
-    internal fun parseAndWriteNormalizedTxt(ins: InputStream, out: File, idx: File, defaultName: String): Pair<String, String> {
-        val rawBytes = ins.use { it.readBytes() }
-        var charset = Charsets.UTF_8
-        var skip = 0
-        if (rawBytes.size >= 3 &&
-            (rawBytes[0].toInt() and 0xFF) == 0xEF &&
-            (rawBytes[1].toInt() and 0xFF) == 0xBB &&
-            (rawBytes[2].toInt() and 0xFF) == 0xBF
-        ) {
-            skip = 3
-        } else if (rawBytes.size >= 2 &&
-            (rawBytes[0].toInt() and 0xFF) == 0xFF &&
-            (rawBytes[1].toInt() and 0xFF) == 0xFE
-        ) {
-            charset = Charsets.UTF_16LE
-            skip = 2
-        } else if (rawBytes.size >= 2 &&
-            (rawBytes[0].toInt() and 0xFF) == 0xFE &&
-            (rawBytes[1].toInt() and 0xFF) == 0xFF
-        ) {
-            charset = Charsets.UTF_16BE
-            skip = 2
-        } else {
-            val checkLen = rawBytes.size.coerceAtMost(1 shl 17)
-            var bad = 0
-            var i = 0
-            while (i < checkLen) {
-                val b = rawBytes[i].toInt() and 0xFF
-                when {
-                    b < 0x80 -> i++
-                    b in 0xC2..0xDF -> {
-                        if (i + 1 >= checkLen || (rawBytes[i + 1].toInt() and 0xC0) != 0x80) { bad++; i++ } else i += 2
-                    }
-                    b in 0xE0..0xEF -> {
-                        if (i + 2 >= checkLen || (rawBytes[i + 1].toInt() and 0xC0) != 0x80 || (rawBytes[i + 2].toInt() and 0xC0) != 0x80) { bad++; i++ } else i += 3
-                    }
-                    b in 0xF0..0xF4 -> {
-                        if (i + 3 >= checkLen || (rawBytes[i + 1].toInt() and 0xC0) != 0x80 || (rawBytes[i + 2].toInt() and 0xC0) != 0x80 || (rawBytes[i + 3].toInt() and 0xC0) != 0x80) { bad++; i++ } else i += 4
-                    }
-                    else -> { bad++; i++ }
-                }
-                if (bad > 8) break
-            }
-            if (bad > 8) {
-                charset = try { Charset.forName("GB18030") } catch (e: Exception) {
-                    try { Charset.forName("GBK") } catch (e2: Exception) { Charsets.UTF_8 }
-                }
-            }
-        }
-
-        val fullText = String(rawBytes, skip, rawBytes.size - skip, charset)
-        val (bookTitle, bookAuthor, parsedChapters) = parseLinesToChapters(fullText.lineSequence(), defaultName)
-
-        val arr = JSONArray()
+        var heading: String? = null
+        var part = 1
         var offset = 0L
-        DataOutputStream(BufferedOutputStream(FileOutputStream(out), 1 shl 16)).use { dos ->
-            for (ch in parsedChapters) {
-                val bytes = ch.body.toByteArray(Charsets.UTF_8)
-                dos.write(bytes)
-                arr.put(JSONObject().put("t", ch.title).put("o", offset).put("l", bytes.size))
-                offset += bytes.size
+        var number = 0
+        val body = StringBuilder()
+        ins.use { input ->
+            idx.bufferedWriter().use { index ->
+                index.write("""{"version":$INDEX_VERSION,"chapters":[""")
+                out.outputStream().buffered(65536).use { output ->
+                    fun flush() {
+                        val name = heading ?: return
+                        val text = body.toString().trim()
+                        body.clear()
+                        if (text.isEmpty() && name == "前言") return
+                        require(count < 60000) { "章节数超过 60000" }
+                        val bytes = text.ifEmpty { "（本章无正文）" }.toByteArray()
+                        output.write(bytes)
+                        if (count++ > 0) index.write(",")
+                        index.write(JSONObject().put("t", if (part == 1) name else "$name · $part")
+                            .put("o", offset).put("l", bytes.size).toString())
+                        offset += bytes.size
+                    }
+                    TxtStream.read(input) { line, continuation ->
+                        if (!continuation) number++
+                        val s = line.trim()
+                        if (!continuation && number <= 60 && s.length <= 512) {
+                            if (title.isEmpty()) RE_TITLE.find(s)?.let { title = it.groupValues[1].trim() }
+                            if (author.isEmpty()) RE_AUTHOR.find(s)?.let { author = it.groupValues[1].trim() }
+                            if (heading == null && number <= 10 && (RE_TITLE.matches(s) || RE_AUTHOR.matches(s))) return@read
+                        }
+                        if (!continuation && isChapterTitleLine(s)) {
+                            flush()
+                            heading = s
+                            part = 1
+                        } else if (heading != null || s.isNotEmpty()) {
+                            if (heading == null) heading = "前言"
+                            if (body.isNotEmpty() && body.length + s.length + 1 > TxtStream.LIMIT) {
+                                flush()
+                                part++
+                            }
+                            if (!continuation && body.isNotEmpty()) body.append('\n')
+                            body.append(s)
+                        }
+                    }
+                    flush()
+                }
+                require(count > 0) { "没有可读正文" }
+                index.write("""],"title":${JSONObject.quote(title.ifEmpty { defaultName })},"author":${JSONObject.quote(author.ifEmpty { "佚名" })}}""")
             }
         }
-        idx.writeText(
-            JSONObject()
-                .put("version", INDEX_VERSION)
-                .put("title", bookTitle)
-                .put("author", bookAuthor)
-                .put("chapters", arr)
-                .toString()
-        )
-        return Pair(bookTitle, bookAuthor)
+        return title.ifEmpty { defaultName } to author.ifEmpty { "佚名" }
     }
 
     fun importTxt(ctx: Context, uri: Uri, displayName: String, cb: ImportCallback?): Meta {
@@ -422,7 +384,7 @@ object Books {
                 meta.title = t.ifEmpty { base }; meta.author = a.ifEmpty { "佚名" }
                 fillMetaFromIndex(ctx, meta)
                 meta.parsed = true; upsertMeta(ctx, meta)
-            } catch (e: Exception) { ok = false; Log.e("Books", "importTxt", e) }
+            } catch (e: Exception) { ok = false; removeMeta(ctx, id); Log.e("Books", "importTxt", e) }
             val finalOk = ok
             main.post { cb?.onDone(id, finalOk) }
         }
@@ -451,15 +413,44 @@ object Books {
         }
     }
 
+    private fun readIndex(file: File, emit: (Chapter) -> Unit): Int {
+        var version = 1
+        android.util.JsonReader(file.bufferedReader()).use { json ->
+            json.beginObject()
+            while (json.hasNext()) when (json.nextName()) {
+                "version" -> version = json.nextInt()
+                "chapters" -> {
+                    json.beginArray()
+                    while (json.hasNext()) {
+                        var title = ""
+                        var offset = 0L
+                        var size = 0
+                        json.beginObject()
+                        while (json.hasNext()) when (json.nextName()) {
+                            "t" -> title = json.nextString()
+                            "o" -> offset = json.nextLong()
+                            "l" -> size = json.nextInt()
+                            else -> json.skipValue()
+                        }
+                        json.endObject()
+                        emit(Chapter(title, offset, size))
+                    }
+                    json.endArray()
+                }
+                else -> json.skipValue()
+            }
+            json.endObject()
+        }
+        return version
+    }
+
     private fun fillMetaFromIndex(ctx: Context, meta: Meta) {
-        try {
-            val o = JSONObject(File(dirCache(ctx), meta.id + ".json").readText())
-            val arr = o.optJSONArray("chapters") ?: JSONArray()
-            meta.chapterCount = arr.length()
-            var acc = 0L
-            for (i in 0 until arr.length()) acc += arr.getJSONObject(i).getInt("l")
-            meta.totalChars = acc
-        } catch (e: Exception) { }
+        meta.chapterCount = 0
+        meta.totalChars = 0L
+        readIndex(File(dirCache(ctx), meta.id + ".json")) {
+            meta.chapterCount++
+            meta.totalChars += it.len
+        }
     }
 
     /* ============ EPUB 导入 ============ */

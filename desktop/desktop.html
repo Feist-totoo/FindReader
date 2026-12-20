@@ -1,0 +1,8 @@
+<header><img src="icon.png" width="32" height="32"><strong>觅览</strong><span id="count"></span>
+<nav><button data-mode="antique">书阁</button><button data-mode="minimal">简约</button><button data-mode="gallery">收藏馆</button><button data-mode="galaxy">星空</button><button data-mode="cli">CLI</button></nav>
+<button id="help" title="演示 F1">?</button><button id="search" title="搜索 Ctrl+F">搜索</button><button id="add" title="打开 Ctrl+O">＋ 导入</button></header>
+<input hidden type="file" multiple accept=".txt,.epub,.zip" id="files">
+<dialog id="finder"><input id="keyword" placeholder="搜索书名或作者" autofocus><div id="results"></div></dialog>
+<dialog id="details"><h2></h2><p></p><button id="remove">移出书架</button><button id="read">开始阅读</button><button id="close">关闭</button></dialog>
+<div id="notice" hidden></div>
+<script src="library-store.js"></script><script src="vendor/fflate.js"></script><script src="importer.js"></script><script src="stream.js"></script><script src="desktop.js"></script>

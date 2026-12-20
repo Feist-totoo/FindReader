@@ -1,0 +1,30 @@
+{
+  "bookSourceName": "Legado 接口测试",
+  "bookSourceUrl": "http://127.0.0.1:8769",
+  "enabled": true,
+  "header": "{\"X-Source\":\"legado-fixture\"}",
+  "searchUrl": "/legado/search,{\"method\":\"POST\",\"body\":\"q={{key}}&page={{page}}\"}",
+  "ruleSearch": {
+    "bookList": "$.items[*]",
+    "name": "$.title",
+    "author": "$.author",
+    "bookUrl": "$.url"
+  },
+  "ruleBookInfo": {
+    "name": "h1@text",
+    "intro": "#intro@text",
+    "tocUrl": "#toc@href"
+  },
+  "ruleToc": {
+    "chapterList": "@xpath://ul[@id='list']/li",
+    "chapterName": "@xpath:.//a/text()",
+    "chapterUrl": "@xpath:.//a/@href",
+    "nextTocUrl": ".pages a@href"
+  },
+  "ruleContent": {
+    "content": "#content@text",
+    "title": "h1@text",
+    "replaceRegex": "测试净化标记##",
+    "nextContentUrl": ".continue@href"
+  }
+}
