@@ -1,0 +1,94 @@
+# 自定义觅览书架与阅读器
+
+觅览把书籍、书架和正文分开处理。书架只负责显示书目、选择和管理。切换风格时，阅读进度跟着书籍 ID 保存。修改颜色和构图通常不用改数据库。
+
+## 先选修改方式
+
+| 目标 | 从这里开始 | 需要构建 |
+| --- | --- | --- |
+| 给 Android 换书封、配色、字体，做一套配套阅读主题 | [青简配置](../examples/jade/theme.json) | 只需打 ZIP |
+| 调整双端内置书架、光照、动效或手势 | [共享场景](../app/src/main/assets/atlas/main.js) | Android 与 Windows |
+| 调整 Android 阅读菜单、翻页、目录或选书 | [Android 源码](../app/src/main/java/com/quark/reader) | Android |
+| 调整 Windows 阅读排版和导入 | [桌面入口](../desktop/desktop.js)与[阅读页](../firefox-reader/src/reader.html) | Windows |
+| 支持更多文档格式 | [导入与解析](IMPORT.md) | 两端，需先重新生成解析器 |
+
+## 不写代码，制作 Android 风格包
+
+1. 下载或复制 `examples/jade/theme.json`。将 `id` 改成自己的稳定标识，例如 `bookclub_tea`。在 `shelf.name` 和 `reader.name` 中分别设置书架和阅读主题名称。相同 ID 用于更新同一份主题，保留旧配置副本。
+2. 从仓库根目录运行下面的 PowerShell 命令。把配置和图片放在 ZIP 根目录。不要压入书库、源代码或整个项目。
+3. Android 书架点方格图标，选「＋ 导入自定义书架风格（.zip）」。选择 ZIP 后切到新书架。带 `reader` 节点的主题也会出现在阅读器的主题列表里。正文中再选择对应主题。
+4. 用长书名、无封面书和夜间模式检查标题对比度。导入主题走风格菜单。书架的「＋」用来加书，会按书籍格式扫描 ZIP。
+
+```powershell
+Compress-Archive -Path .\examples\jade\* -DestinationPath .\jade.zip -Force
+```
+
+### 配置速查
+
+配置用 UTF-8 JSON，颜色可写 `#RRGGBB` 或 `#AARRGGBB`。后者的前两位是透明度。未填写的键从基础主题或解析器默认值取得。配置文件格式见 [ThemeSpec.kt](../app/src/main/java/com/quark/reader/ThemeSpec.kt) 的 `parseShelfSpecFromJson`、`parseThemeSpecFromJson`。
+
+| JSON 路径 | 作用 |
+| --- | --- |
+| `shelf.layoutMode` | `cabinet`、`carousel`、`grid`、`gallery`、`galaxy` 为 Android 自定义绘制布局。与内置 WebGL 场景是两条渲染路径。 |
+| `shelf.colors.bgGradient` | 至少两个颜色。只要纯色可把两端都设成同色。 |
+| `shelf.colors.islandBg` / `islandText` | 顶部按钮区背景和文字。按钮看不清时先检查这一对。 |
+| `shelf.colors.spinePalette` / `coverTextColor` | 书脊颜色数组和标题颜色。逐色检查，尤其是没有封面的 TXT。 |
+| `shelf.colors.boardColor` / `boardHighlightColor` / `frameStroke` | 层板、亮边和框线。是否绘制取决于布局。 |
+| `shelf.skin.verticalTitle` / `serifTitle` / `coverCornerDp` | 竖排、衬线与圆角。圆角范围 0–24 dp。 |
+| `shelf.skin.particleEffect` | `none`、`petals`、`fireflies`、`snow`、`stars`、`rain`。先用 none 确认文字可读。 |
+| `shelf.skin.shelfBgImage` / `boardImage` / `deskImage` / `font` | ZIP 内的图片、装饰与字体文件名，可用 `shelf_bg.jpg`、`board.png`、`desk.png`、`font.ttf`。 |
+| `reader.base`、`reader.colors` | 以 `day` 为起点，调整 `bg`、`fg`、`fgTitle`、`fgMeta`、`bar`、`card`、`accent`。 |
+| `reader.skin` | 可设置 `bgImage`、`barImage`、`font`、`bgOverlayColor`、`cardRadiusDp`。图片和字体只放有权分发的文件。 |
+
+### 例子
+
+希望背景偏暖、标题横排、无飘落装饰时，把青简的 `shelf.colors.bgGradient` 改成 `["#FAF5E9", "#E7DCC3"]`，保留 `verticalTitle: false`、`particleEffect: "none"`。如果文字颜色也偏浅，换一组深色 `spinePalette`。导入后只有书架改变时，核对 `reader` 是否和 `shelf` 同级。
+
+## Fork 后修改内置场景
+
+在 GitHub 点击 Fork，将自己的仓库克隆到本机。保留上游地址，单独开分支。
+
+```sh
+git clone https://github.com/YOUR_NAME/FindReader.git
+cd FindReader
+git remote add upstream https://github.com/Feist-totoo/FindReader.git
+git switch -c feature/tea-shelf
+```
+
+共享目录为 `app/src/main/assets/atlas/`。先读 `main.js` 的 `mount` 和 `lessons`。切换时释放旧场景，清空舞台，把书目、回调和上次选中位置交给新场景。Android 的 [AtlasShelf.kt](../app/src/main/java/com/quark/reader/AtlasShelf.kt) 将本地书目送入 WebView。Windows 的 [desktop.js](../desktop/desktop.js) 从 IndexedDB 取书。两端使用同一组标识符。
+
+| 视图标识 | 代码入口 | 应该在哪修改 |
+| --- | --- | --- |
+| `cli` | `terminal.js` | 输入解析、编号、匹配、帮助文字。终端是书架命令面板，命令只调用阅读器功能。 |
+| `antique` | `rooms.js`、`worlds.js` | 分架与场景顺序。改变每架容量前看 `shelfPlan` 和 `desktop/rooms.test.mjs`。 |
+| `gallery` | `rooms.js` 的 gallery 分支 | 独立展柜、支架、光束、转身角度和命中计算。测试首尾、单书与连续横划。 |
+| `minimal` | `papers.js` | 书卡层级、长按、缩放、抛出、抽屉和复位。改变画面坐标时同步反算触点。 |
+| `galaxy` | `sky.js`、`sphere.js`、`panorama.js` | 星座层级、四元数转向、星空背景。`catalog.js` 是星座数据，`summer.js` 是星图数据。 |
+| 通用外观 | `style.css`、`shelves.css`、`materials.js` | 页面层级、控件、安全区和程序绘制书封。书名模糊要区分 CSS 缩放和纹理分辨率。 |
+| 室内陈设 | `chamber.js`、`interiors.js`、`joinery.js`、`scenery.js` | 墙面、梁柱、书架构件和局部装饰。先改具体厅室，避免改变所有地点的相机。 |
+| 穿梭动效 | `fracture.js`、`voyage.js`、`lens.js`、`rooms.js` | 破碎、穿行、相机与落位。在动画中途、结束帧及中断后复查焦点。 |
+
+### 新增风格的最短路径
+
+1. 在 `atlas` 新增模块。沿用 `terminal.js` 或 `papers.js` 的工厂调用结构，接收 `{stage, books, select, label, mode, initial}`。读 `books[i].id` 和 `title` 显示内容。以书籍 ID 打开，不能把数组序号持久化为书籍 ID。
+2. 在 `main.js` 注册导入、`lessons`、`mount` 分派。未注册的 key 会由 `resolveStyle` 回落到 CLI。实现绘制和输入接口，特别是 `resize`、`draw`、`focus`、`step`、`enter`、`dispose`。按现有调用处核对参数。离开场景时停止计时器、移除监听、释放纹理、材质和几何体。
+3. Android 同步检查 `ThemeSpec.kt` 的 `ShelfTheme`、`MainActivity.kt` 的 `renderStyle` 和风格菜单、`AtlasShelf.kt`。Windows 在 `desktop/desktop.html` 加同名 `data-mode`，用 `desktop/pack.ps1 -StageOnly` 刷新运行目录。只修改构建目录会在下次打包时丢失。
+4. 验证空书库、单本、长标题、超过一架、搜索跳转、长按管理、首次演示、返回和横竖屏。Windows 加查鼠标、方向键、回车、右键和滚轮。连续切换十次检查是否重复响应。
+
+## 改正文、菜单和进度
+
+Android 在 `ReaderActivity.kt` 组织菜单和主题，`activity_reader.xml` 提供布局。滚动读 `ScrollReaderView.kt`，分页读 `PagedView.kt`。颜色改变先看 `applyTheme`。字号、行距、页边距或模式变化涉及重新排版，按 `captureCurrentAnchor` → `relayoutWithAnchor` 追踪原文字符位置。用同一章的第二处关键词检查跳转，切换日夜后退出再进，比较首个可见段落。
+
+Windows 的 `desktop/bridge.js`、`desktop/main.cjs` 负责桌面接入。阅读页来自 `firefox-reader/src/reader.html`、`reader.js`、`reader-core.js` 与样式表。改共享文件后再跑 Firefox 测试，保持插件和桌面各自的本地存储逻辑。
+
+## 交给 Agent 的任务示例
+
+```text
+阅读 AGENTS.md 和 docs/DIY.md。把我 Fork 的简约书架改成档案袋配色。
+只改 minimal 的绘制和样式，保留长按、任意摆放、抽屉、搜索焦点和快捷键。
+先列出命中的源码和调用关系，再实现。用 1 本、9 本和长书名检查。
+运行 desktop/papers.test.mjs 和 Android 单元测试，给出改动清单、
+测试结果及未覆盖的设备。不要把本地书库、签名或录屏放进提交。
+```
+
+需要重新编译和打包时见 [README](../README.md#从源码运行)。导入测试、失败情形和样书来源见 [文件导入](IMPORT.md)。

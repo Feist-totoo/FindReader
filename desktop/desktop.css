@@ -112,3 +112,9 @@ dialog::backdrop {
   header nav {position:static;transform:none;margin-right:auto}
   header button {padding:9px 6px;font-size:13px;white-space:nowrap}
 }
+
+#dropHint:not([hidden]) { position:fixed;inset:20px;z-index:10000;pointer-events:none;
+  border:2px dashed #8bd2be;background:#0b2828ed;border-radius:26px;
+  display:grid;place-content:center;gap:18px;text-align:center;color:#effff7;font:600 28px system-ui }
+#dropHint small { font-size:16px;color:#b4dace;font-weight:400 }
+#notice { max-width:min(80vw,640px);white-space:normal;overflow-wrap:anywhere }

@@ -372,15 +372,16 @@ object Books {
     }
 
     fun importTxt(ctx: Context, uri: Uri, displayName: String, cb: ImportCallback?): Meta {
-        val id = System.currentTimeMillis().toString(36)
+        val id = java.util.UUID.randomUUID().toString()
         val base = displayName.substringBeforeLast('.')
         val meta = Meta(id, base, "", "", "txt", 0, 0, false, System.currentTimeMillis())
-        upsertMeta(ctx, meta)
+        // Publish only after the body and index are complete, even if the app is killed mid-import.
         io.execute {
             var ok = true
             try {
                 val ins = ctx.contentResolver.openInputStream(uri) ?: error("open fail")
                 val (t, a) = parseAndWriteNormalizedTxt(ins, File(dirBooks(ctx), "$id.txt"), File(dirCache(ctx), "$id.json"), base)
+                require(File(dirBooks(ctx), "$id.txt").length()>0L)
                 meta.title = t.ifEmpty { base }; meta.author = a.ifEmpty { "佚名" }
                 fillMetaFromIndex(ctx, meta)
                 meta.parsed = true; upsertMeta(ctx, meta)
@@ -455,102 +456,153 @@ object Books {
 
     /* ============ EPUB 导入 ============ */
     fun importEpub(ctx: Context, uri: Uri, displayName: String, cb: ImportCallback?): Meta {
-        val id = System.currentTimeMillis().toString(36)
+        val id = java.util.UUID.randomUUID().toString()
         val base = displayName.substringBeforeLast('.')
         val meta = Meta(id, base, "", "", "epub", 0, 0, false, System.currentTimeMillis())
-        upsertMeta(ctx, meta)
+        // Publish only after the body and index are complete, even if the app is killed mid-import.
         io.execute {
             var ok = true
             try {
                 val tmp = File(ctx.cacheDir, "$id.epub")
-                ctx.contentResolver.openInputStream(uri)!!.use { ins -> FileOutputStream(tmp).use { ins.copyTo(it) } }
-                val zip = java.util.zip.ZipFile(tmp)
-                val db = javax.xml.parsers.DocumentBuilderFactory.newInstance().run { isNamespaceAware = true; newDocumentBuilder() }
-                val cont = db.parse(zip.getInputStream(zip.getEntry("META-INF/container.xml")))
-                var opfPath = ""
-                for (i in 0 until cont.getElementsByTagName("*").length) {
-                    val n = cont.getElementsByTagName("*").item(i)
-                    if (n.nodeName.endsWith("rootfile")) { opfPath = n.attributes.getNamedItem("full-path").nodeValue; break }
-                }
-                val opf = db.parse(zip.getInputStream(zip.getEntry(opfPath)))
-                val opfDir = if (opfPath.contains('/')) opfPath.substringBeforeLast('/') + "/" else ""
-                var title = ""; var author = ""
-                val ndl = opf.getElementsByTagName("*")
-                for (i in 0 until ndl.length) {
-                    val n = ndl.item(i)
-                    if (title.isEmpty() && n.nodeName.endsWith("title") && n.parentNode.nodeName.endsWith("metadata")) title = n.textContent.trim()
-                    if (author.isEmpty() && n.nodeName.endsWith("creator")) author = n.textContent.trim()
-                }
-                val manifest = HashMap<String, Triple<String, String, String>>()
-                for (i in 0 until ndl.length) {
-                    val n = ndl.item(i)
-                    if (n.nodeName.endsWith("item") && n.parentNode.nodeName.endsWith("manifest"))
-                        manifest[n.attributes.getNamedItem("id").nodeValue] = Triple(
-                            opfDir + n.attributes.getNamedItem("href").nodeValue.removePrefix("./"),
-                            n.attributes.getNamedItem("media-type")?.nodeValue ?: "",
-                            n.attributes.getNamedItem("properties")?.nodeValue ?: ""
-                        )
-                }
-                val spine = mutableListOf<String>()
-                for (i in 0 until ndl.length) {
-                    val n = ndl.item(i)
-                    if (n.nodeName.endsWith("itemref") && n.parentNode.nodeName.endsWith("spine"))
-                        spine.add(n.attributes.getNamedItem("idref").nodeValue)
-                }
-                val titleByHref = HashMap<String, String>()
-                manifest.values.firstOrNull { it.third.contains("nav") }?.let { nav ->
-                    try {
-                        val navDoc = db.parse(zip.getInputStream(zip.getEntry(nav.first)))
-                        val ndl2 = navDoc.getElementsByTagName("*")
-                        for (i in 0 until ndl2.length) {
-                            val n = ndl2.item(i)
-                            if (n.nodeName.endsWith("a") && n.attributes.getNamedItem("href") != null)
-                                titleByHref[(opfDir + n.attributes.getNamedItem("href").nodeValue.substringBefore("#")).removePrefix("./")] = n.textContent.trim()
+                ctx.contentResolver.openInputStream(uri)!!.use { ins ->
+                    FileOutputStream(tmp).use { dst ->
+                        val buffer = ByteArray(65536)
+                        var bytes = 0L
+                        while (true) {
+                            val n = ins.read(buffer)
+                            if (n < 0) break
+                            bytes += n
+                            require(bytes <= 128L * 1024 * 1024) { "EPUB 超过 128 MiB" }
+                            dst.write(buffer,0,n)
                         }
-                    } catch (e: Exception) { }
-                }
-                val chapters = mutableListOf<Pair<String, String>>()
-                for (ref in spine) {
-                    val m = manifest[ref] ?: continue
-                    if (!Regex("""x?html|xml""").containsMatchIn(m.second) && !Regex("""\.x?html?$""").containsMatchIn(m.first)) continue
-                    val entry = zip.getEntry(m.first) ?: continue
-                    val html = zip.getInputStream(entry).bufferedReader(Charsets.UTF_8).readText()
-                    val body = Regex("<body[^>]*>([\\s\\S]*)</body>", RegexOption.IGNORE_CASE).find(html)?.groupValues?.get(1) ?: html
-                    val paras = Regex("<(h[1-6]|p|blockquote|div)[^>]*>([\\s\\S]*?)</\\1>", RegexOption.IGNORE_CASE)
-                        .findAll(body).map {
-                            it.groupValues[2].replace(Regex("<[^>]+>"), "")
-                                .replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
-                                .replace("&quot;", "\"").replace(Regex("\\s+"), " ").trim()
-                        }.filter { it.isNotEmpty() }.toList()
-                    if (paras.isEmpty()) continue
-                    val chTitle = titleByHref[m.first] ?: paras.firstOrNull { it.length <= 50 } ?: "第${chapters.size + 1}节"
-                    val ps = if (paras.first() == chTitle) paras.drop(1) else paras
-                    if (ps.isEmpty()) continue
-                    chapters.add(Pair(chTitle, ps.joinToString("\n")))
-                }
-                zip.close(); tmp.delete()
-                val out = File(dirBooks(ctx), "$id.txt")
-                val arr = JSONArray(); var off = 0L
-                DataOutputStream(BufferedOutputStream(FileOutputStream(out))).use { dos ->
-                    for ((t, text) in chapters) {
-                        val bytes = text.toByteArray(Charsets.UTF_8)
-                        dos.write(bytes)
-                        arr.put(JSONObject().put("t", t).put("o", off).put("l", bytes.size))
-                        off += bytes.size
                     }
                 }
-                meta.title = title.ifEmpty { base }; meta.author = author.ifEmpty { "佚名" }
-                File(dirCache(ctx), "$id.json").writeText(
-                    JSONObject()
-                        .put("version", INDEX_VERSION)
-                        .put("title", meta.title)
-                        .put("author", meta.author)
-                        .put("chapters", arr)
-                        .toString()
-                )
-                meta.totalChars = off; meta.chapterCount = chapters.size; meta.parsed = true
-                upsertMeta(ctx, meta)
-            } catch (e: Exception) { ok = false; Log.e("Books", "importEpub", e) }
+                java.util.zip.ZipFile(tmp).use { zip ->
+                    var expanded=0L
+                    require(zip.size()<=10000)
+                    for (entry in zip.entries()) {
+                        require(entry.size in 0L..(32L*1024*1024))
+                        expanded+=entry.size
+                        require(expanded<=256L*1024*1024)
+                    }
+                    val db = javax.xml.parsers.DocumentBuilderFactory.newInstance().run {
+                        isNamespaceAware = true
+                        isExpandEntityReferences = false
+                        newDocumentBuilder().apply { setEntityResolver { _, _ -> org.xml.sax.InputSource(java.io.StringReader("")) } }
+                    }
+                    val cont = db.parse(zip.getInputStream(zip.getEntry("META-INF/container.xml")))
+                    var opfPath = ""
+                    for (i in 0 until cont.getElementsByTagName("*").length) {
+                        val n = cont.getElementsByTagName("*").item(i)
+                        if (n.nodeName.endsWith("rootfile")) { opfPath = n.attributes.getNamedItem("full-path").nodeValue; break }
+                    }
+                    val opf = db.parse(zip.getInputStream(zip.getEntry(opfPath)))
+                    fun resolve(basePath: String, href: String): String {
+                        val path = href.substringBefore('#').substringBefore('?')
+                        val segments = java.util.ArrayDeque<String>()
+                        for (part in (basePath.substringBeforeLast('/', "") + "/" + Uri.decode(path)).split('/')) {
+                            when(part) {
+                                "", "." -> Unit
+                                ".." -> if (segments.isNotEmpty()) segments.removeLast()
+                                else -> segments.addLast(part)
+                            }
+                        }
+                        return segments.joinToString("/")
+                    }
+                    var title = ""; var author = ""
+                    val ndl = opf.getElementsByTagName("*")
+                    for (i in 0 until ndl.length) {
+                        val n = ndl.item(i)
+                        if (title.isEmpty() && n.nodeName.endsWith("title") && n.parentNode.nodeName.endsWith("metadata")) title = n.textContent.trim()
+                        if (author.isEmpty() && n.nodeName.endsWith("creator")) author = n.textContent.trim()
+                    }
+                    val manifest = HashMap<String, Triple<String, String, String>>()
+                    for (i in 0 until ndl.length) {
+                        val n = ndl.item(i)
+                        if (n.nodeName.endsWith("item") && n.parentNode.nodeName.endsWith("manifest"))
+                            manifest[n.attributes.getNamedItem("id").nodeValue] = Triple(
+                                resolve(opfPath, n.attributes.getNamedItem("href").nodeValue),
+                                n.attributes.getNamedItem("media-type")?.nodeValue ?: "",
+                                n.attributes.getNamedItem("properties")?.nodeValue ?: ""
+                            )
+                    }
+                    val spine = mutableListOf<String>()
+                    for (i in 0 until ndl.length) {
+                        val n = ndl.item(i)
+                        if (n.nodeName.endsWith("itemref") && n.parentNode.nodeName.endsWith("spine"))
+                            spine.add(n.attributes.getNamedItem("idref").nodeValue)
+                    }
+                    val titleByHref = HashMap<String, String>()
+                    manifest.values.firstOrNull { it.third.contains("nav") }?.let { nav ->
+                        try {
+                            val navDoc = db.parse(zip.getInputStream(zip.getEntry(nav.first)))
+                            val ndl2 = navDoc.getElementsByTagName("*")
+                            for (i in 0 until ndl2.length) {
+                                val n = ndl2.item(i)
+                                if (n.nodeName.endsWith("a") && n.attributes.getNamedItem("href") != null)
+                                    titleByHref[resolve(nav.first, n.attributes.getNamedItem("href").nodeValue)] = n.textContent.trim()
+                            }
+                        } catch (e: Exception) { }
+                    }
+                    val out = File(dirBooks(ctx), "$id.txt")
+                    val arr = JSONArray()
+                    var off = 0L
+                    require(spine.size <= 10000)
+                    out.outputStream().buffered().use { dst ->
+                        for (ref in spine) {
+                            val m = manifest[ref] ?: continue
+                            if (!Regex("""x?html|xml""").containsMatchIn(m.second) && !Regex("""\.x?html?$""").containsMatchIn(m.first)) continue
+                            val entry = zip.getEntry(m.first) ?: continue
+                            val document = zip.getInputStream(entry).use { input ->
+                                org.jsoup.Jsoup.parse(input, null, "")
+                            }
+                            document.select("script,style,noscript,nav,svg,iframe").remove()
+                            val body = document.body()
+                            body.select("p,div,li,tr,blockquote,h1,h2,h3,h4,h5,h6").forEach { it.appendText("\n") }
+                            val text = body.wholeText().lineSequence().map { it.trim() }
+                                .filter { it.isNotEmpty() }.joinToString("\n")
+                            if (text.isEmpty()) continue
+                            val heading = body.selectFirst("h1,h2,h3,h4,h5,h6")?.text()?.trim()
+                            val chapterName = titleByHref[m.first]?.takeIf { it.isNotBlank() }
+                                ?: heading?.takeIf { it.isNotBlank() }
+                                ?: text.lineSequence().first().takeIf { it.length <= 50 }
+                                ?: "第"+(arr.length()+1)+"节"
+                            val content = text.removePrefix(chapterName).trimStart().ifBlank { text }
+                            var pos = 0
+                            var part = 1
+                            while (pos < content.length) {
+                                var end = minOf(content.length, pos + TxtStream.LIMIT)
+                                if (end < content.length) {
+                                    val split = content.lastIndexOf('\n',end-1)
+                                    if (split > pos + TxtStream.LIMIT/2) end=split+1
+                                    if (content[end-1].isHighSurrogate()) end--
+                                }
+                                val bytes = content.substring(pos,end).toByteArray(Charsets.UTF_8)
+                                require(arr.length() < 60000 && off + bytes.size <= 256L*1024*1024)
+                                dst.write(bytes)
+                                arr.put(JSONObject().put("t", if (part == 1) chapterName else "$chapterName · $part")
+                                    .put("o", off).put("l", bytes.size))
+                                off += bytes.size
+                                pos=end
+                                part++
+                            }
+                        }
+                    }
+                    require(arr.length()>0) { "EPUB 没有可读正文" }
+                    meta.title = title.ifEmpty { base }; meta.author = author.ifEmpty { "佚名" }
+                    File(dirCache(ctx), "$id.json").writeText(
+                        JSONObject()
+                            .put("version", INDEX_VERSION)
+                            .put("title", meta.title)
+                            .put("author", meta.author)
+                            .put("chapters", arr)
+                            .toString()
+                    )
+                    meta.totalChars = off; meta.chapterCount = arr.length(); meta.parsed = true
+                    upsertMeta(ctx, meta)
+                }
+            } catch (e: Exception) { ok = false; removeMeta(ctx,id); Log.e("Books", "importEpub", e) }
+            finally { File(ctx.cacheDir,"$id.epub").delete() }
             val finalOk = ok
             main.post { cb?.onDone(id, finalOk) }
         }

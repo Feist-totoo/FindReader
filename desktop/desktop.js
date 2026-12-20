@@ -40,7 +40,7 @@ async function load() {
     const { book, chapters } = await ReaderImport.txt(
       "觅览 · 快捷键.txt",
       new TextEncoder().encode(
-        "第一章 书架漫游\n用鼠标拖动，或用方向键和滚轮切换书架。右键管理，回车阅读。按 F1 重播当前书架演示。\n拖入 TXT、EPUB 或 ZIP，或按 Ctrl+O 选择文件。按 Ctrl+F 搜索书籍。\n第二章 阅读\n单击中央呼出阅读工具。方向键或 PageUp、PageDown 翻页，Ctrl+F 查找，Alt+← 返回书架。",
+        "第一章 导入文件\n用鼠标拖动，或用方向键和滚轮切换书架。右键管理，回车阅读。按 F1 重播当前书架演示。\n拖入 TXT、EPUB、Word、PDF 或单个 ZIP、RAR，或按 Ctrl+O 选择文件。按 Ctrl+F 搜索书籍。\n第二章 阅读\n单击中央呼出阅读工具。方向键或 PageUp、PageDown 翻页，Ctrl+F 查找，Alt+← 返回书架。",
       ),
     );
     await ReaderStore.importBook(book, chapters);
@@ -75,38 +75,46 @@ window.Desktop = {
 };
 async function add(files) {
   if (busy || !files.length) return;
-  if (
-    files.length > 9 ||
-    (files.some((f) => /\.zip$/i.test(f.name)) && files.length > 1)
-  )
-    return notice("请选 1 至 9 本书，或单独一个 ZIP");
-  busy = true;
-  const errors = [];
+  $("#files").value = "";
+  if (files.length>9 || (files.length>1 && files.some(f=>/\.(rar|zip)$/i.test(f.name))))
+    return notice("一次可选 1–9 本书，或单独一个 ZIP / RAR");
+  busy=true;
+  const errors=[];
+  let count=0;
+  async function save(file) {
+    if(!file.size)throw Error("文件为空");
+    if(/\.txt$/i.test(file.name))
+      await streamTxt(file,p=>notice(file.name+"  "+p+"%",true));
+    else if(/\.epub$/i.test(file.name)){
+      const result=await ReaderImport.files([file]);
+      if(result.errors.length)throw Error(result.errors[0]);
+    }else throw Error("支持 TXT、EPUB、Word、PDF、ZIP 和 RAR");
+    count++;
+  }
   try {
     for (const file of files) {
       try {
-        notice("正在导入 " + file.name, true);
-        if (/\.txt$/i.test(file.name))
-          await streamTxt(file, (p) =>
-            notice(file.name + "  " + p + "%", true),
-          );
-        else errors.push(...(await ReaderImport.files([file])).errors);
-      } catch (e) {
-        errors.push(file.name + " · " + e.message);
-      }
+        notice("正在导入 "+file.name,true);
+        if(/\.(pdf|docx?|rar|zip)$/i.test(file.name))
+          errors.push(...(await extractDocuments(file,save)).map(s=>file.name+" · "+s));
+        else await save(file);
+      } catch(e){errors.push(file.name+" · "+e.message)}
     }
     await load();
-    notice(errors.join(" / ") || "已导入书架");
-  } finally {
-    busy = false;
-    $("#files").value = "";
-  }
+    notice("已添加 "+count+" 本"+(errors.length?"　"+errors.slice(0,4).join(" / "):""));
+  }finally{busy=false}
 }
-$("#add").onclick = () => $("#files").click();
-$("#files").onchange = (e) => add([...e.target.files]);
-window.ondragover = (e) => e.preventDefault();
-window.ondrop = (e) => {
+$("#add").onclick=()=>$("#files").click();
+$("#files").onchange=e=>add([...e.target.files]);
+const hint=$("#dropHint");
+window.ondragover=e=>{
   e.preventDefault();
+  if(!busy&&e.dataTransfer.types.includes("Files"))hint.hidden=false;
+};
+window.ondragleave=e=>{if(!e.relatedTarget)hint.hidden=true};
+window.ondrop=e=>{
+  e.preventDefault();
+  hint.hidden=true;
   add([...e.dataTransfer.files]);
 };
 $("#help").onclick = () => atlas.guide();

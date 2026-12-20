@@ -14,7 +14,9 @@ if (!(Test-Path "$dest/FindReader.exe")) {
 $app="$dest/resources/app"
 New-Item -ItemType Directory -Force $app,"$app/vendor" | Out-Null
 Copy-Item ../app/src/main/assets/atlas/* $app -Force
-Copy-Item main.cjs,bridge.js,desktop.js,desktop.css,stream.js,package.json $app -Force
+New-Item -ItemType Directory -Force "$app/documents" | Out-Null
+Copy-Item ../app/src/main/assets/documents/convert.js,../app/src/main/assets/documents/NOTICES.txt "$app/documents" -Force
+Copy-Item main.cjs,documents.js,bridge.js,desktop.js,desktop.css,stream.js,package.json $app -Force
 Copy-Item ../app/src/main/res/mipmap-xxxhdpi/ic_launcher_legacy.png "$app/icon.png" -Force
 $src='../firefox-reader/src'
 foreach ($name in 'library-store.js','importer.js','client.js','reader.js','reader.html','reader.css','reader-core.js','native-ui.css','native-themes.js','reading-tools.js','bookmarks.js','continuation.js','catalogue-view.js','icons','vendor') {

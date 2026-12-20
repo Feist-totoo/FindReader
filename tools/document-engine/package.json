@@ -1,0 +1,15 @@
+{
+  "dependencies": {
+    "cfb": "1.2.2",
+    "esbuild": "0.25.12",
+    "fflate": "0.8.2",
+    "node-unrar-js": "2.0.2",
+    "pdfjs-dist": "5.4.624",
+    "saxes": "6.0.0"
+  },
+  "name": "findreader-documents",
+  "scripts": {
+    "build": "node build.cjs"
+  },
+  "private": true
+}

@@ -75,15 +75,7 @@ class MainActivity : AppCompatActivity() {
     var books: MutableList<Books.Meta> = mutableListOf()
     private var editingBook: Books.Meta? = null
 
-    private val pickBook = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isEmpty()) return@registerForActivityResult
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("导入书籍").setMessage("准备中…").setCancelable(false).show()
-        LocalBookImport.start(this, uris, { dialog.setMessage(it) }, { result ->
-            if (isFinishing || isDestroyed) return@start
-            dialog.dismiss(); refresh()
-            if (!isFinishing) androidx.appcompat.app.AlertDialog.Builder(this).setMessage(result).setPositiveButton("完成", null).show()
-        })
-    }
+    private lateinit var addBooks: AddBooksPanel
     private val pickCover = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri ->
         uri ?: return@registerForActivityResult
         val b = editingBook ?: return@registerForActivityResult
@@ -114,6 +106,7 @@ class MainActivity : AppCompatActivity() {
         ThemeSpec.refreshCustomThemes(this)
         ShelfTheme.refreshCustomShelves(this)
         buildUI()
+        addBooks = AddBooksPanel(this, shelfRoot, ::refresh)
         Books.importWelcomeIfNeeded(this, object : Books.ImportCallback {
             override fun onHeadReady(id: String) { runOnUiThread { refresh() } }
             override fun onDone(id: String, ok: Boolean) { runOnUiThread { refresh() } }
@@ -165,11 +158,8 @@ class MainActivity : AppCompatActivity() {
             setPadding(10.dp(ctx), 10.dp(ctx), 10.dp(ctx), 10.dp(ctx))
             setColorFilter(Color.WHITE)
             setOnClickListener {
-                androidx.appcompat.app.AlertDialog.Builder(this@MainActivity).setTitle("加入书籍")
-                    .setItems(arrayOf("本地书籍 · 最多 9 本或一个 ZIP", "书源 · 联网搜索")) { _, which ->
-                        if (which == 0) pickBook.launch(arrayOf("text/plain", "application/epub+zip", "application/zip", "application/x-zip-compressed", "application/octet-stream"))
-                        else startActivity(Intent(this@MainActivity, SourceActivity::class.java))
-                    }.show()
+                themePop.visibility = View.GONE
+                addBooks.show()
             }
         }
         island.addView(btnAdd, LinearLayout.LayoutParams(44.dp(ctx), 44.dp(ctx)).apply { leftMargin = 6.dp(ctx) })
@@ -207,6 +197,7 @@ class MainActivity : AppCompatActivity() {
         SafeSystemBars.install(this, root)
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (addBooks.close()) return
                 if (themePop.visibility == View.VISIBLE) {
                     themePop.visibility = View.GONE
                     return
@@ -582,6 +573,7 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
     }
     override fun onDestroy() {
+        if (::addBooks.isInitialized) addBooks.destroy()
         val shelf = stage.getChildAt(0) as? AtlasShelf
         stage.removeAllViews()
         shelf?.close()

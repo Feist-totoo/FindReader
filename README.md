@@ -1,16 +1,18 @@
 # 觅览阅读器 · FindReader
 
-一个书库，五种书架。支持 Android 和 Windows x64，另有独立的 Firefox 安卓阅读扩展。
+觅览是一款可以自定义书架的本地文本阅读器。适合读下载的电子书、收藏的长文和群里传阅的文档。Android 与 Windows x64 都能导入 TXT、EPUB、Word、PDF 和压缩包。另有独立的 Firefox 安卓阅读扩展。
 
-[![最新版本](https://img.shields.io/github/v/release/Feist-totoo/FindReader?color=14786e&label=Release)](https://github.com/Feist-totoo/FindReader/releases/latest)　[Android 7.0+ 下载](https://github.com/Feist-totoo/FindReader/releases/download/v1.3.2/FindReader-v1.3.2.apk)　·　[Windows x64 下载](https://github.com/Feist-totoo/FindReader/releases/download/v1.3.2/FindReader-v1.3.2-Windows-x64.zip)　·　[更新说明与校验值](https://github.com/Feist-totoo/FindReader/releases/tag/v1.3.2)
+想做自己的书架？[Fork 仓库](https://github.com/Feist-totoo/FindReader/fork)，从[书架与阅读器 DIY 指南](docs/DIY.md)开始。用编程助手修改时，可以让它先读 [AGENTS.md](AGENTS.md)。
 
-[![觅览 v1.3.2 · 点击下载 Android 真机演示](art/FindReader-v1.3.2.jpg)](https://github.com/Feist-totoo/FindReader/releases/download/v1.3.2/FindReader-v1.3.2-Demo.mp4)
+[![最新版本](https://img.shields.io/github/v/release/Feist-totoo/FindReader?color=14786e&label=Release)](https://github.com/Feist-totoo/FindReader/releases/latest)　[Android 7.0+ 下载](https://github.com/Feist-totoo/FindReader/releases/download/v1.4.0/FindReader-v1.4.0.apk)　·　[Windows x64 下载](https://github.com/Feist-totoo/FindReader/releases/download/v1.4.0/FindReader-v1.4.0-Windows-x64.zip)　·　[更新说明与校验值](https://github.com/Feist-totoo/FindReader/releases/tag/v1.4.0)
 
-[下载 73 秒真机演示](https://github.com/Feist-totoo/FindReader/releases/download/v1.3.2/FindReader-v1.3.2-Demo.mp4) · [查看六座书阁](docs/1.3.2-六座书阁.md)
+[![觅览 v1.4.0 · 点击下载 Android 真机演示](art/FindReader-v1.4.0.jpg)](https://github.com/Feist-totoo/FindReader/releases/download/v1.4.0/FindReader-v1.4.0-Guide.mp4)
 
-## 安装 v1.3.2
+[下载 73 秒真机演示](https://github.com/Feist-totoo/FindReader/releases/download/v1.4.0/FindReader-v1.4.0-Guide.mp4) · [中文字幕](https://github.com/Feist-totoo/FindReader/releases/download/v1.4.0/FindReader-v1.4.0-Guide.srt) · [六座书阁](docs/1.3.2-六座书阁.md) · [导入说明与实测](docs/IMPORT.md)
 
-- **Android**　APK 沿用 GitHub v1.0.0 的调试签名和包名 `com.quark.reader`，版本代码为 9，可直接覆盖安装。书架使用本地 WebView 资源，正文使用 Kotlin 原生视图。
+## 安装 v1.4.0
+
+- **Android**　APK 沿用 GitHub v1.0.0 的调试签名和包名 `com.quark.reader`，版本代码为 10，可直接覆盖安装。书架使用本地 WebView 资源，正文使用 Kotlin 原生视图。
 - **Windows x64**　完整解压 ZIP 后启动 `FindReader/FindReader.exe`。便携版未做代码签名。可拖入书籍，按 Ctrl+O 导入，Ctrl+F 搜索，Page Up 和 Page Down 翻页。
 - 两端书库和阅读进度各自保存。Windows 版主打本地阅读，联网书源和章节下载由 Android 版提供。
 
@@ -30,10 +32,19 @@
 
 ## 导入与阅读
 
-- **本地导入**　一次选取最多 9 本 TXT 或 EPUB，或选一个 ZIP 一并导入。大 TXT 建议直接导入。Android 分块探测编码、增量解码并写入索引，按字节偏移读取。Windows 分段写入 IndexedDB。[大文件测试记录](docs/1.2.0-双端测试.md)
+- **Android**　书架点「＋」，勾选 TXT、EPUB 后点左下「确认添加」。可以只选文件或目录。Android 11 及以上全量扫描常用目录时需主动开启「所有文件访问权限」。聊天软件私有目录中的文件请先另存到共享存储。
+- **Windows**　将文件拖到书架，或按 Ctrl+O 选择文件。桌面版不扫描磁盘。
+- **批量导入**　一次选 1–9 本，或单独选一个 ZIP、RAR。Word（DOC、DOCX）和 PDF 在本地转为纯文本。无文字层的扫描件需先做 OCR，复杂版式可能乱序。详见[支持范围、大小限制和失败处理](docs/IMPORT.md)。
+- **大文件**　大 TXT 建议直接导入。Android 分块探测编码、增量解码并写入索引，按字节偏移读取。Windows 分段写入 IndexedDB。[大文件测试记录](docs/1.2.0-双端测试.md)
 - **联网书源**　Android 支持导入多书源 JSON、搜索和预览。主动加入书架后再保存书目，按章缓存或选择离线下载。[书源格式](docs/source-format.md) · [书源工作台 MCP](tools/source-mcp/README.md)
 - **阅读定位**　支持连续滚动、左右分页、反向翻页、全文查找和书签摘录。Android 用 ReadingAnchor 记录原文位置，续读、切换日夜模式或改变字号时保留阅读位置。
 - **排版**　可为单本书设置字体、字号、行距和背景。Android 支持导入包含 `theme.json`、背景和字体的 ZIP 主题包。
+
+## 自己修改
+
+- **先试配色**　下载 [青简主题包](https://github.com/Feist-totoo/FindReader/releases/download/v1.4.0/FindReader-v1.4.0-Jade.zip)，在 Android 的书架风格菜单中导入。修改 [theme.json](examples/jade/theme.json) 即可调整书架和阅读配色。
+- **调整画面与交互**　[DIY 指南](docs/DIY.md)列出五种场景的入口、光照材质、手势、菜单和进度代码，附新增风格步骤和 Agent 任务示例。
+- **准备测试素材**　运行 `python tools/samples/fetch.py` 下载三本样书，追加 `--all` 下载 11 本。样书保存在 `output/public-books/`。改文档解析器前先看[导入说明](docs/IMPORT.md)。
 
 ## 从源码运行
 

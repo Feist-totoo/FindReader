@@ -56,7 +56,7 @@ async function streamTxt(file, progress) {
       !fragment &&
       !continued &&
       s.length < 80 &&
-      /^(第[零一二三四五六七八九十百千万两\d]+[章节回卷篇]|chapter\s*\d+|序章|尾声)/i.test(
+      /^(第\s*[零〇一二三四五六七八九十百千万两壹贰叁肆伍陆柒捌玖拾佰仟\d]+\s*[章节回卷集部篇季话幕讲折]|chapter\s*\d+|序章|尾声)/i.test(
         s,
       )
     ) {

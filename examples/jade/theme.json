@@ -1,0 +1,41 @@
+{
+  "id": "jade_grid",
+  "name": "青简",
+  "author": "FindReader",
+  "description": "三列书封与浅色纸面",
+  "shelf": {
+    "name": "青简",
+    "layoutMode": "grid",
+    "colors": {
+      "bg": "#EEF4F1",
+      "bgGradient": ["#F7F9F6", "#D6E6DF"],
+      "islandBg": "#FCFFFD",
+      "islandText": "#18352C",
+      "accent": "#156A56",
+      "frameBg": "#EBF1EC",
+      "frameStroke": "#AFC5BA",
+      "boardColor": "#577667",
+      "coverTextColor": "#FFFFFF",
+      "spinePalette": ["#21564B", "#765036", "#384E67", "#6B4356"]
+    },
+    "skin": {
+      "coverCornerDp": 8,
+      "verticalTitle": false,
+      "serifTitle": true,
+      "particleEffect": "none"
+    }
+  },
+  "reader": {
+    "base": "day",
+    "name": "青简",
+    "colors": {
+      "bg": "#F7F8F1",
+      "fg": "#21302B",
+      "fgTitle": "#123A32",
+      "fgMeta": "#527064",
+      "bar": "#ECF3ED",
+      "accent": "#146B58"
+    },
+    "skin": { "cardRadiusDp": 12 }
+  }
+}
