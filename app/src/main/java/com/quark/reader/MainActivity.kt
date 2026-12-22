@@ -73,17 +73,30 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnAdd: ImageButton
     private lateinit var themePop: LinearLayout
     var books: MutableList<Books.Meta> = mutableListOf()
-    private var editingBook: Books.Meta? = null
+    private var editingBookId: String? = null
 
     private lateinit var addBooks: AddBooksPanel
     private val pickCover = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri ->
-        uri ?: return@registerForActivityResult
-        val b = editingBook ?: return@registerForActivityResult
-        try {
-            val f = File(Books.dirCovers(this), b.id + ".img")
-            contentResolver.openInputStream(uri)!!.use { ins -> f.outputStream().use { ins.copyTo(it) } }
-            renderStyle()
-        } catch (e: Exception) { Toast.makeText(this, "封面设置失败", Toast.LENGTH_SHORT).show() }
+        val id = editingBookId
+        editingBookId = null
+        if (uri != null && id != null) changeCover(id, uri)
+    }
+    private fun changeCover(id: String, uri: Uri?) {
+        val app = applicationContext
+        ShelfCover.worker.execute {
+            val result = runCatching { ShelfCover.change(app, id, uri) }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (result.isSuccess) {
+                    renderStyle()
+                    (stage.getChildAt(0) as? AtlasShelf)?.focusBook(id)
+                } else Toast.makeText(this, "封面未更改，请选择 48 MiB 内的有效图片", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("editingCover", editingBookId)
+        super.onSaveInstanceState(outState)
     }
     private val pickShelfZip = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri ->
         uri ?: return@registerForActivityResult
@@ -102,6 +115,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        editingBookId = savedInstanceState?.getString("editingCover")
         prefs = Prefs.get(this)
         ThemeSpec.refreshCustomThemes(this)
         ShelfTheme.refreshCustomShelves(this)
@@ -381,8 +395,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun showActions(m: Books.Meta) {
-        editingBook = m
-        val items = listOf("自定义封面", "书籍详情") +
+        val custom = ShelfCover.file(this,m.id).isFile
+        val items = listOf(if(custom) "更换封面" else "自定义封面") +
+            (if (custom) listOf("恢复默认封面") else emptyList()) + listOf("书籍详情") +
             (if(m.kind=="online") listOf(OnlineDownloadUi.label(this,m.id),"清除正文缓存") else emptyList()) + listOf("移除书籍", "取消")
         val lay = LinearLayout(this)
         lay.orientation = LinearLayout.VERTICAL
@@ -393,14 +408,45 @@ class MainActivity : AppCompatActivity() {
         wrap.elevation = 20f.dp(ctx)
         wrap.setBackgroundColor((0x88000000).toLong().toInt())
         val root = shelfRoot
-        items.forEachIndexed { i, s ->
+        val head = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(20.dp(ctx), 12.dp(ctx), 20.dp(ctx), 12.dp(ctx))
+        }
+        val thumb = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = GradientDrawable().apply { setColor(0xffe1eae6.toInt()); cornerRadius = 8f.dp(ctx) }
+            clipToOutline = true
+        }
+        if (custom) {
+            head.addView(thumb, LinearLayout.LayoutParams(76.dp(ctx),90.dp(ctx)).apply { rightMargin=16.dp(ctx) })
+            ShelfCover.worker.execute {
+                val image = coverBitmap(m)
+                runOnUiThread { if (wrap.isAttachedToWindow) thumb.setImageBitmap(image) }
+            }
+        }
+        val meta = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        meta.addView(TextView(this).apply {
+            text=m.title.ifBlank { m.name }; textSize=19f; maxLines=2; ellipsize=TextUtils.TruncateAt.END
+            setTextColor(0xff171b1d.toInt()); setTypeface(null, Typeface.BOLD)
+        })
+        meta.addView(TextView(this).apply {
+            text=m.author.ifBlank { "佚名" }+"  ·  "+m.chapterCount+" 章"
+            textSize=13f; setTextColor(0xff64716e.toInt()); maxLines=1
+        })
+        head.addView(meta)
+        lay.addView(head)
+        items.forEach { s ->
             val tv = TextView(this)
             tv.text = s; tv.textSize = 14.5f; tv.setTextColor(if(s=="移除书籍") 0xFFE5484D.toInt() else if(s=="取消") 0xFF888888.toInt() else 0xFF222222.toInt())
             tv.setPadding(24.dp(ctx), 15.dp(ctx), 24.dp(ctx), 15.dp(ctx))
             lay.addView(tv)
             tv.setOnClickListener {
                 when (s) {
-                    "自定义封面" -> pickCover.launch("image/*")
+                    "自定义封面", "更换封面" -> {
+                        editingBookId = m.id
+                        pickCover.launch("image/*")
+                    }
+                    "恢复默认封面" -> changeCover(m.id, null)
                     "书籍详情" -> if (m.kind == "online") startActivity(Intent(this@MainActivity, SourceActivity::class.java).putExtra("online_book_id", m.id)) else Toast.makeText(this@MainActivity,
                         "《${m.title}》\n作者：${m.author}\n${m.kind.uppercase()} · ${m.chapterCount} 章\n约 ${m.totalChars / 10000} 万字", Toast.LENGTH_LONG).show()
                     "移除书籍" -> { Books.removeMeta(this@MainActivity, m.id); refresh() }
@@ -411,7 +457,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
         root.addView(wrap, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        wrap.addView(lay, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply { bottomMargin = 12.dp(ctx) })
+        val scroll = android.widget.ScrollView(this).apply { addView(lay) }
+        wrap.addView(scroll, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply { bottomMargin = 12.dp(ctx) })
         wrap.setOnClickListener { root.removeView(wrap) }
     }
 

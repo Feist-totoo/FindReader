@@ -201,8 +201,15 @@ footer button {
   flex-direction: column;
   gap: 1.7vh;
   transform-origin: center;
-  will-change: transform;
+  contain: layout style;
   pointer-events: none;
+}
+.paper.lifted {
+  cursor: grabbing;
+  will-change: transform;
+  box-shadow:
+    0 3px 7px #38210728,
+    7px 19px 35px #38210736;
 }
 .paper:before {
   content: "";
@@ -326,4 +333,176 @@ body:not([class]) #stage::before {
   color: #d6c19f;
   font: 22px serif;
   letter-spacing: 0.3em;
+}
+
+.paper.photo strong,
+.paper.photo em {
+  width: 48%;
+  flex-shrink: 0;
+}
+.paper.photo strong {
+  font:
+    700 clamp(16px, min(5.4vw, 3.7vh), 30px)/1.32 "Microsoft YaHei",
+    sans-serif;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  max-height: 3.96em;
+}
+.paper.photo em {
+  color: #52606b;
+  font-style: normal;
+}
+.paper.photo .print {
+  position: static;
+  background: none;
+}
+.paper.photo img {
+  position: absolute;
+  top: 19%;
+  right: 7%;
+  width: 42%;
+  height: 43%;
+  object-fit: contain;
+  max-width: none;
+  max-height: none;
+  transform: rotate(2deg);
+  padding: 4px;
+  background: #fff;
+  border: 1px solid #30291822;
+  box-shadow:
+    1px 2px 4px #30291824,
+    2px 5px 12px #30291812;
+}
+.paper.photo .record {
+  inset: 55% 53% 21% 8%;
+  font-size: clamp(10px, 1.5vh, 13px);
+  line-height: min(4.6vw, 2.9vh, 24px);
+}
+.paper.photo .print:after {
+  content: "";
+  position: absolute;
+  inset: 65% 8% 23% 55%;
+  background: repeating-linear-gradient(#3e49492b 0 1px, transparent 1px 18px);
+}
+@media (max-height: 590px) {
+  .paper.photo .record {
+    inset: 55% 48% 20% 7%;
+    font-size: 10px;
+    line-height: 3vh;
+  }
+  .paper.photo strong {
+    -webkit-line-clamp: 2;
+  }
+  .paper.photo img {
+    top: 22%;
+  }
+}
+.starNote {
+  position: absolute;
+  left: 50%;
+  top: calc(50% + min(6vh, 48px));
+  transform: translateX(-50%);
+  width: min(88vw, 392px);
+  border: 1px solid #bbdcff59;
+  border-radius: 20px;
+  background: linear-gradient(120deg, #172840f5, #0b1323f7 85%);
+  box-shadow:
+    0 12px 42px #0208106b,
+    inset 0 1px 0 #e4f6ff0d;
+  animation: starAppear 0.28s ease-out;
+}
+.starNote:before {
+  content: "";
+  position: absolute;
+  top: -8px;
+  left: calc(50% - 8px);
+  width: 14px;
+  height: 14px;
+  transform: rotate(45deg);
+  background: #111e32;
+  border: 1px solid #bbdcff59;
+  border-width: 1px 0 0 1px;
+}
+.starRead {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  width: 100%;
+  padding: 14px 38px 14px 14px;
+  gap: 15px;
+  border-radius: 20px;
+}
+.starRead img {
+  height: min(15vh, 134px);
+  width: min(26vw, 11.25vh, 100px);
+  object-fit: contain;
+  background: #070c16;
+  border-radius: 10px;
+}
+.starRead > span {
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+}
+.starRead small {
+  letter-spacing: 1.4px;
+  color: #9bd4ff;
+  font-size: 11px;
+}
+.starRead strong {
+  font-size: clamp(18px, 2.5vh, 23px);
+  font-weight: 700;
+  line-height: 1.3;
+  color: white;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.starRead em,
+.starRead span span {
+  font: 13px/1.45 sans-serif;
+  color: #c0cee2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.starRead span span {
+  font-size: 12px;
+  color: #9babc3;
+}
+.starMenu {
+  position: absolute;
+  top: 4px;
+  right: 0;
+  width: 44px;
+  height: 44px;
+  color: #c4d8ef;
+  font-weight: bold;
+  letter-spacing: 2px;
+  border-radius: 50%;
+}
+@keyframes starAppear {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+}
+@media (max-height: 520px) {
+  .starNote {
+    top: auto;
+    bottom: calc(4% + 55px);
+  }
+  .starRead {
+    padding: 8px 40px 8px 10px;
+  }
+  .starRead > span {
+    gap: 1px;
+  }
+  .starRead strong {
+    -webkit-line-clamp: 1;
+  }
 }

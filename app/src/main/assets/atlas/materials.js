@@ -164,15 +164,42 @@ export function cover(book, i, style) {
       c.fill();
     }
     c.restore();
-    if (book.cover) {
-      const img = new Image();
-      img.onload = () => {
-        c.drawImage(img, 0, 0, w, h);
-        t.needsUpdate = true;
-      };
-      img.src = book.cover;
-    }
+    if (book.cover) paintPhoto(c, t, book.cover, w, h, 0.72);
   });
+}
+// Preserve the whole illustration. A cropped, dim copy fills any margins.
+function paintPhoto(c, t, url, w, h, portion) {
+  const img = new Image();
+  function cancel() {
+    img.onload = img.onerror = null;
+    t.removeEventListener("dispose", cancel);
+  }
+  t.addEventListener("dispose", cancel);
+  img.onerror = cancel;
+  img.onload = () => {
+    cancel();
+    const height = h * portion,
+      x = w / img.width,
+      y = height / img.height;
+    c.save();
+    c.fillStyle = "#161719";
+    c.fillRect(0, 0, w, h);
+    c.beginPath();
+    c.rect(0, 0, w, height);
+    c.clip();
+    for (const scale of [Math.max(x, y), Math.min(x, y)]) {
+      c.globalAlpha = scale > Math.min(x, y) ? 0.23 : 1;
+      const dw = img.width * scale,
+        dh = img.height * scale;
+      c.drawImage(img, (w - dw) / 2, (height - dh) / 2, dw, dh);
+    }
+    c.restore();
+    t.needsUpdate = true;
+  };
+  img.src = url;
+}
+export function placard(url) {
+  return texture(384, 512, (c, w, h, t) => paintPhoto(c, t, url, w, h, 1));
 }
 export function binding(b, i) {
   return texture(640, 898, (c, w, h) => {

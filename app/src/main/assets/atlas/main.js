@@ -41,15 +41,19 @@ const lessons = {
   ],
   minimal: [
     "简约",
-    ["翻阅档案", "上划看下一本，下划找回上一本。", "drag"],
+    [
+      "翻阅档案",
+      "上划丢出顶层卡，下划按原顺序取回。点卡片的 ··· 管理封面。",
+      "drag",
+    ],
     [
       "铺开桌面",
-      "双指缩放，拖动空白处平移。按住任意纸张摆放，轻点露出的纸张阅读。",
+      "双指缩放，拖动空白处平移。长按至纸张抬起后自由摆放，轻点露出的纸张阅读。",
       "fly",
     ],
     [
       "归档",
-      "从右缘向左拉开抽屉。把纸张拖到右边归档，点抽屉内的箭头取回。",
+      "从右缘向左拉开抽屉。把纸张拖入抽屉归档，点抽屉内的箭头取回。",
       "drag",
     ],
   ],
@@ -60,7 +64,7 @@ const lessons = {
   ],
   cli: [
     "CLI",
-    ["终端书架", "轻点书名阅读，长按管理。上下滑动翻页。", "tap"],
+    ["终端书架", "点书名执行阅读命令，长按管理。向上滑动加载后续书目。", "tap"],
     [
       "命令行",
       "输入书名筛选，输入编号打开。输入 ls 返回全部书目，help 查看命令。",
@@ -75,7 +79,7 @@ const lessons = {
       "turn",
     ],
     ["进入星座", "点星座看星名。灰点为空，十字星已点亮。", "star"],
-    ["抵达星辰", "点十字星靠近，再点一次阅读。点下方返回。", "fly"],
+    ["抵达星辰", "点十字星展开介绍，点气泡阅读。点下方返回。", "fly"],
   ],
 };
 function guide(n = 1) {
@@ -90,7 +94,8 @@ function guide(n = 1) {
   $("#tour p").textContent = pc
     ? body
         .replace("横滑", "滚轮或方向键")
-        .replace("长按", "右键")
+        .replace("长按管理", "右键管理")
+        .replace("长按查看", "右键查看")
         .replace("双指", mode === "minimal" ? "Ctrl + 滚轮" : "滚轮")
         .replace("左右拖动", "方向键或拖动")
         .replace("上划", "按 ↓ ")
@@ -122,8 +127,7 @@ function mount(style, list) {
   const version =
     style +
     JSON.stringify(list, (key, value) =>
-      style !== "cli" &&
-      style !== "minimal" &&
+      (style === "antique" || style === "gallery") &&
       (key === "ci" || key === "ratio")
         ? undefined
         : value,
@@ -173,19 +177,25 @@ function mount(style, list) {
     }
     return;
   }
+  requestDraw();
   if (switched) {
     tour.hidden = true;
     if (!localStorage.getItem("tour-" + mode)) guide();
   }
 }
+let raf = null;
+function requestDraw() {
+  if (raf === null && !paused && scene && mode !== "cli" && mode !== "minimal")
+    raf = requestAnimationFrame(tick);
+}
 function tick(t) {
-  requestAnimationFrame(tick);
-  if (!paused && scene && t - frame >= 1000 / 50) {
+  raf = null;
+  requestDraw();
+  if (raf !== null && t - frame >= (mode === "galaxy" ? 0 : 1000 / 50)) {
     frame = t;
     scene.draw(t);
   }
 }
-requestAnimationFrame(tick);
 function cancel() {
   clearTimeout(timer);
   clearInterval(interval);
@@ -198,6 +208,7 @@ function point(e) {
 const points = new Map();
 stage.onpointerdown = (e) => {
   if (mode === "cli" || e.target.closest("button") || e.button !== 0) return;
+  if (down && !points.size) cancel();
   stage.setPointerCapture(e.pointerId);
   points.set(e.pointerId, point(e));
   if (points.size > 1) {
@@ -218,7 +229,10 @@ stage.onpointerdown = (e) => {
   }, holdMs);
 };
 function beginMovement(e) {
-  if (down.moved || Math.hypot(e.clientX - down.x, e.clientY - down.y) <= 7)
+  if (
+    down.moved ||
+    Math.hypot(e.clientX - down.x, e.clientY - down.y) <= (scene.lift ? 10 : 7)
+  )
     return;
   down.moved = true;
   clearTimeout(timer);
@@ -250,7 +264,8 @@ stage.onpointermove = (e) => {
   if (!down || pointer !== e.pointerId) return;
   const dx = p.x - down.x,
     dy = p.y - down.y,
-    dt = Math.max(8, p.t - down.last.t);
+    dt = Math.max(5, e.timeStamp - (down.lastEvent ?? down.timeStamp));
+  down.lastEvent = e.timeStamp;
   down.vx = 0.35 * down.vx + (0.65 * (p.x - down.last.x)) / dt;
   down.vy = 0.35 * down.vy + (0.65 * (p.y - down.last.y)) / dt;
   down.last = p;
@@ -268,7 +283,13 @@ stage.onpointerup = (e) => {
   const d = down;
   down = null;
   cancel();
-  if (performance.now() - d.last.t > 100) d.vx = d.vy = 0;
+  if (performance.now() - d.last.t > 85) d.vx = d.vy = 0;
+  if (
+    d.moved &&
+    scene.lift &&
+    (d.last.x !== e.clientX || d.last.y !== e.clientY)
+  )
+    scene.drag(e.clientX - d.x, e.clientY - d.y, d);
   if (d.moved || d.held) scene.release?.(e.clientX - d.x, e.clientY - d.y, d);
   else scene.tap(d, false);
 };
@@ -282,7 +303,9 @@ stage.oncontextmenu = (e) => {
 };
 let wheel = 0;
 stage.onwheel = (e) => {
+  if (mode === "cli") return;
   e.preventDefault();
+  if (down || points.size) return;
   if (scene.pinch && (e.ctrlKey || e.metaKey))
     return scene.pinch(
       e.clientX,
@@ -303,6 +326,7 @@ for (const [id, dir] of [
 ]) {
   const b = $("#" + id);
   b.onpointerdown = (e) => {
+    if (points.size) return;
     b.setPointerCapture(e.pointerId);
     scene.step(dir);
     if (mode === "minimal")
@@ -392,6 +416,11 @@ window.atlas = {
   },
   pause(v) {
     paused = v;
+    if (v) {
+      cancel();
+      points.clear();
+      scene?.flush?.();
+    } else requestDraw();
   },
 };
 window.dispatchEvent(new Event("atlas-ready"));

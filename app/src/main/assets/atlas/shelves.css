@@ -68,7 +68,7 @@ body.minimal {
   pointer-events: auto;
 }
 .desk .paper.stacked {
-  filter: brightness(0.963);
+  background: linear-gradient(125deg, #f9f7ef, #eae5d8);
 }
 .lip {
   position: absolute;
@@ -245,283 +245,349 @@ body.antique {
   overflow: hidden;
 }
 
-body.cli {
-  --mint: #80f5bd;
-  --dull: #82a59b;
-  --sea: #75cce3;
-  --line: #28413b;
-  background: #080f10;
-  color: #dcf5e9;
+.plate.onCover {
+  background: #100e0bee;
+  border-radius: 2px;
+  font-family: "Microsoft YaHei", sans-serif;
+  font-weight: 700;
 }
-.cli #stage {
+body.cli,
+body.cli #stage {
+  touch-action: pan-y;
   cursor: default;
-  background:
-    radial-gradient(ellipse at 42% 0, #10242180, transparent 81%),
-    repeating-linear-gradient(transparent 0 2px, #01060942 2px 3px);
+  background: #161718;
+  color: #edd;
+}
+body.cli {
+  --clay: #f5a17c;
+  --ash: #a5a5a3;
+  --mono: "Cascadia Mono", Consolas, "Roboto Mono", monospace;
 }
 .terminal {
   position: absolute;
-  inset: clamp(76px, 12%, 134px) 5.6% max(14%, 94px);
-  max-width: 880px;
+  inset: 78px clamp(12px, 4vw, 50px) max(78px, 11vh);
+  bottom: calc(max(78px, 11vh) + var(--ime, 0px));
+  max-width: 940px;
   margin: auto;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  font:
-    14px/1.5 Consolas,
-    "Roboto Mono",
-    monospace;
-  animation: ttyBoot 0.37s steps(18, end);
+  color: #efede6;
+  font: 15px/1.5 var(--mono);
+  cursor: default;
 }
-@keyframes ttyBoot {
-  from {
-    clip-path: inset(0 0 98%);
-  }
-  to {
-    clip-path: inset(0);
-  }
-}
-.ttyTitle,
-.ttyPath,
-.terminal form {
-  display: flex;
-  align-items: center;
-}
-.ttyTitle {
-  gap: 15px;
-  color: var(--mint);
-  margin-bottom: 8px;
-}
-.ttyTitle svg {
-  filter: drop-shadow(0 0 8px #76fdac34);
-}
-.ttyTitle strong {
-  font-size: 20px;
-  letter-spacing: 2px;
-}
-.ttyTitle strong span,
-.ttyTitle code,
-.ttyPath button,
-.terminal form button {
-  color: var(--mint);
-}
-.ttyTitle small {
-  display: block;
-  letter-spacing: 2.2px;
-  font-size: 10px;
-  color: var(--dull);
-}
-.ttyTitle code,
-.ttyPath button {
-  margin-left: auto;
-  white-space: nowrap;
-}
-.ttyPath {
-  white-space: pre;
-  min-height: 26px;
-}
-.ttyPath span {
-  color: var(--mint);
-}
-.ttyPath b {
-  color: var(--sea);
-}
-.ttyPath output {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.ttyHelp {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 3px 22px;
-  padding: 5px 0;
-  color: var(--dull);
-  font-size: 13px;
-}
-.ttyHelp b {
-  color: var(--mint);
-}
-.ttyRows {
+.ttyLog {
   flex: 1;
-  min-height: 45px;
-  overflow: hidden;
-  touch-action: none;
-}
-.ttyHead,
-.ttyRows button {
-  display: grid;
-  grid-template-columns: 3.5em minmax(0, 1fr) 4.6em 4.6em;
-  text-align: left;
-  align-items: center;
-  width: 100%;
-  padding: 0 12px;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+  outline: none;
+  scrollbar-color: #544f4d transparent;
+  scrollbar-width: thin;
+  touch-action: pan-y;
+  padding: 4px 0 14px;
 }
 .ttyHead {
-  color: var(--dull);
-  border-block: 1px solid var(--line);
-  height: 34px;
-  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 6px 20px;
+  color: var(--clay);
 }
-.ttyHead span:last-child,
-.ttyRows samp {
-  text-align: right;
-}
-.ttyRows button {
-  height: 45px;
-  border-left: 2px solid transparent;
-  font-size: 14px;
-}
-.ttyRows small,
-.ttyRows samp,
-.ttyRows em {
-  color: var(--dull);
+.ttyHead strong {
   font:
-    13px Consolas,
-    monospace;
+    700 21px/1.35 "Microsoft YaHei",
+    sans-serif;
+  color: #f7f5ed;
+  letter-spacing: 1px;
 }
-.ttyRows em {
-  color: var(--sea);
-  font-style: normal;
+.ttyHead strong span {
+  font: 15px var(--mono);
+  color: var(--clay);
 }
-.ttyRows span,
-.ttyRows em,
-.ttyStatus {
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
+.ttyHead small {
+  display: block;
+  color: var(--ash);
 }
-.ttyRows span {
-  padding-right: 10px;
-  font-size: 16px;
-}
-.ttyRows button:hover {
-  background: #79ffd910;
-}
-.ttyRows button[aria-current="true"] {
-  border-left-color: var(--mint);
-  background: linear-gradient(90deg, #5cffac34, #50ecb417);
-  color: var(--mint);
-}
-.ttyRows button[aria-current="true"] small {
-  color: var(--mint);
-}
-.ttyStatus {
-  color: var(--dull);
-  padding-top: 10px;
-  min-height: 32px;
-  border-top: 1px dashed var(--line);
+.ttyHead code {
   font-size: 13px;
+  color: #bbbab5;
+  margin-left: auto;
 }
-.terminal form {
-  flex: none;
-  gap: 12px;
-  height: 45px;
-  padding: 0 10px;
-  background: #0f211e;
-  border: 1px solid var(--line);
-  color: var(--mint);
+.ttyBlock {
+  padding-bottom: 16px;
+}
+.ttyEcho {
+  display: flex;
+  background: #282828;
+  border-radius: 6px;
+  gap: 11px;
+  font-size: 16px;
+  align-items: baseline;
+  padding: 9px 14px;
+  overflow-wrap: anywhere;
+}
+.ttyEcho b,
+.terminal form span,
+.ttyHint code,
+.ttyShortcuts button {
+  color: var(--clay);
+}
+.ttyEcho code {
+  white-space: pre-wrap;
+  font-family: var(--mono);
+}
+.ttyWait,
+.ttyEmpty {
+  padding: 16px 8px;
+  font-size: 13px;
+  color: var(--ash);
+}
+.ttyWait:before {
+  content: "✳";
+  display: inline-block;
+  color: var(--clay);
+  margin-right: 10px;
+  font-size: 18px;
+  animation: think 0.85s linear infinite;
+}
+@keyframes think {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.ttyOut {
+  margin-top: 6px;
+}
+.ttyHint {
+  display: grid;
+  grid-template-columns: 110px auto;
+  padding: 5px 10px;
+  font-size: 14px;
+  color: #c8c7c1;
+}
+.ttyRow {
+  display: flex;
+  align-items: center;
+  min-height: 62px;
+  border-radius: 6px;
+  border-left: 2px solid transparent;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 64px;
+}
+.ttyRow.detail,
+.ttyRow:has(img) {
+  content-visibility: visible;
+}
+.ttyBook {
+  display: flex;
+  text-align: left;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 12px;
+}
+.ttyRow.active {
+  background: #292522;
+  border-left-color: var(--clay);
+}
+.ttyRow.active code {
+  color: var(--clay);
+}
+.ttyRow button:hover {
+  background-color: #ffffff09;
+  filter: none;
+}
+.ttyRow button:active {
+  transform: none;
+  background: #ffffff13;
+}
+.ttyBook code,
+.ttyBook em {
+  font: 13px var(--mono);
+  color: var(--ash);
+  font-style: normal;
+  white-space: nowrap;
+}
+.ttyBook span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.ttyBook strong,
+.ttyBook small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ttyBook strong {
+  font:
+    650 16px/1.45 "Microsoft YaHei",
+    sans-serif;
+  color: #fcfbf8;
+}
+.ttyBook small {
+  color: var(--ash);
+  font: 13px/1.45 var(--mono);
+}
+.ttyBook em {
+  margin-left: auto;
+  color: #bbbbb1;
+}
+.ttyBook img {
+  width: 46px;
+  height: 56px;
+  border-radius: 5px;
+  object-fit: cover;
+  background: #111;
+}
+.detail .ttyBook img {
+  width: clamp(72px, 18vw, 110px);
+  height: clamp(96px, 24vw, 146px);
+  object-fit: contain;
+}
+.detail .ttyBook strong,
+.detail .ttyBook small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.detail .ttyBook strong {
   font-size: 19px;
 }
-.terminal form:focus-within {
-  border-color: var(--mint);
+.ttyMenu {
+  width: 42px;
+  height: 48px;
+  color: #c9c5bc;
+  letter-spacing: 2px;
+  font-weight: bold;
 }
-.terminal input {
-  flex: 1;
-  background: none;
+.ttyMore {
+  width: 100%;
+  color: #afa89b;
+  font-size: 13px;
+  padding: 8px;
+}
+.terminal form {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid #67625b;
+  border-radius: 12px;
+  padding: 4px 8px 4px 14px;
+  background: #1c1d1d;
+}
+.terminal form:focus-within {
+  border-color: var(--clay);
+}
+.terminal form input {
+  border: 0;
   outline: none;
-  border: none;
-  font:
-    16px Consolas,
-    monospace;
-  color: #d3ffe8;
-  caret-color: var(--mint);
+  background: none;
+  color: #fffaf2;
+  caret-color: var(--clay);
+  flex: 1;
   min-width: 0;
+  font: 16px/1.5 var(--mono);
   user-select: text;
 }
-.terminal input::placeholder {
-  color: #91afa5;
+.terminal form input::placeholder {
+  color: #aaa6a0;
   font-size: 14px;
+}
+.terminal form button {
+  width: 42px;
+  height: 42px;
+  font-size: 23px;
+  border-radius: 9px;
+  color: var(--clay);
+}
+.ttyShortcuts {
+  display: flex;
+  justify-content: space-between;
+}
+.ttyShortcuts button {
+  font-size: 13px;
+  padding: 10px 7px;
+}
+.ttyShortcuts span {
+  color: var(--ash);
 }
 .cli #tools button,
 .cli #quiet {
-  border-radius: 4px;
-  border-color: var(--line);
-  color: var(--mint);
-  background: #0d1a18;
+  background: #242524;
+  color: #e5ded2;
+  border-color: #ffffff24;
 }
 .cli #tools #caption {
-  font: 14px monospace;
+  color: var(--clay);
+  font: 14px var(--mono);
+  letter-spacing: 0;
 }
 .cli header {
-  border-radius: 5px;
-  background: #0d1918;
-  color: #b4decb;
-  border-color: #314940;
+  background: #1c1d1df5;
+  border-color: #393939;
 }
-.cli header .active,
-.cli #add {
-  border-radius: 3px;
-  background: #84efbd;
-  color: #0b2421;
+body.cli header .active,
+body.cli #add {
+  background: #edaa89;
+  color: #221711;
 }
 .quiet .terminal {
-  inset: 6% 5.6% 10%;
+  top: 12px;
+  bottom: calc(12px + var(--ime, 0px));
 }
-@media (max-height: 600px) {
-  .ttyTitle,
-  .ttyHead,
-  .ttyStatus {
-    display: none;
-  }
-  .terminal {
-    gap: 4px;
-    bottom: 78px;
-    top: 74px;
-  }
-  .ttyHelp {
-    max-height: 74px;
-    overflow: auto;
-    touch-action: pan-y;
-  }
+.quiet .ttyShortcuts {
+  padding-right: 52px;
+}
+.quiet .terminal form {
+  margin-right: 50px;
+}
+body.cli:has(.terminal input:focus) #quiet {
+  display: none;
 }
 @media (max-width: 530px) {
-  .terminal {
-    inset: 82px 4% 96px;
+  .ttyBook {
+    gap: 9px;
+    padding: 10px 5px 10px 8px;
   }
-  .ttyHead,
-  .ttyRows button {
-    grid-template-columns: 3em minmax(0, 1fr) 4em 3.8em;
-    padding: 0 6px;
+  .ttyBook code,
+  .ttyBook em {
+    font-size: 12px;
   }
-  .ttyTitle svg {
-    width: 48px;
+  .ttyBook small {
+    font-size: 12px;
   }
-  .ttyRows span {
-    font-size: 15px;
+  .ttyMenu {
+    width: 37px;
   }
-  .ttyPath {
-    font-size: 13px;
+  .detail .ttyBook code {
+    display: none;
   }
-}
-
-.plate.onCover {
-  background: #100e0bcf;
-  border-radius: 2px;
-}
-.cli .ttyHead {
-  font-size: 14px;
+  .ttyHead {
+    padding-top: 8px;
+  }
 }
 @media (max-height: 600px) {
   .cli:has(input:focus) #tools,
-  .cli:has(input:focus) #quiet {
+  .cli:has(input:focus) #quiet,
+  .cli:has(input:focus) .ttyShortcuts {
     display: none;
   }
   .cli:has(input:focus) .terminal {
-    bottom: 8px;
+    bottom: calc(6px + var(--ime, 0px));
   }
 }
-@media (max-width: 370px) {
-  .cli .ttyPath {
-    font-size: 12px;
+@media (prefers-reduced-motion: no-preference) {
+  .ttyOut {
+    animation: ttyReveal 0.17s ease-out;
+  }
+  @keyframes ttyReveal {
+    from {
+      opacity: 0;
+      transform: translateY(5px);
+    }
   }
 }

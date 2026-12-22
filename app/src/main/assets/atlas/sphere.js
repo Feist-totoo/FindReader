@@ -5,8 +5,19 @@ export const D = Math.PI / 180;
 const up = new Vector3(0, 1, 0);
 const east = new Vector3(1, 0, 0);
 
-// Local coordinates: +X east, +Y zenith, -Z north. Only navigation targets
-// use azimuth / altitude. Gestures retain the full camera orientation.
+// +X east, +Y zenith, -Z north. A level camera has two degrees of freedom.
+// The right axis stays horizontal, even where forward has no azimuth.
+export function heading(q) {
+  const right = east.clone().applyQuaternion(q);
+  const forward = new Vector3(0, 0, -1).applyQuaternion(q);
+  return [Math.atan2(right.z, right.x) / D, angles(forward)[1]];
+}
+export function levelTween(from, to, p) {
+  const [az, alt] = heading(from);
+  const [a, b] = heading(to);
+  const shortest = ((a - az + 540) % 360) - 180;
+  return aim(az + shortest * p, alt + (b - alt) * p);
+}
 export function aim(az, alt) {
   return new Quaternion()
     .setFromAxisAngle(up, -az * D)
@@ -24,14 +35,11 @@ export function angles(v) {
   return [Math.atan2(v.x, -v.z) / D, Math.atan2(v.y, Math.hypot(v.x, v.z)) / D];
 }
 export function rotate(q, dx, dy, radiansPerPixel) {
-  const length = Math.hypot(dx, dy);
-  if (length) {
-    const axis = new Vector3(dy / length, dx / length, 0);
-    q.multiply(
-      new Quaternion().setFromAxisAngle(axis, length * radiansPerPixel),
-    ).normalize();
-  }
-  return q;
+  const [az, alt] = heading(q);
+  const scale = radiansPerPixel / D;
+  return q.copy(
+    aim(az - dx * scale, Math.max(-90, Math.min(90, alt + dy * scale))),
+  );
 }
 
 // Preserve the original seven and book ordering. Overlapping asterisms

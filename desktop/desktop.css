@@ -106,15 +106,104 @@ dialog::backdrop {
   touch-action: none;
 }
 
-@media(max-width: 740px) {
-  header {inset:12px 8px auto; padding:6px;gap:2px}
-  header strong, header #count, header img,header #help {display:none}
-  header nav {position:static;transform:none;margin-right:auto}
-  header button {padding:9px 6px;font-size:13px;white-space:nowrap}
+@media (max-width: 740px) {
+  header {
+    inset: 12px 8px auto;
+    padding: 6px;
+    gap: 2px;
+  }
+  header strong,
+  header #count,
+  header img,
+  header #help {
+    display: none;
+  }
+  header nav {
+    position: static;
+    transform: none;
+    margin-right: auto;
+  }
+  header button {
+    padding: 9px 6px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
 }
 
-#dropHint:not([hidden]) { position:fixed;inset:20px;z-index:10000;pointer-events:none;
-  border:2px dashed #8bd2be;background:#0b2828ed;border-radius:26px;
-  display:grid;place-content:center;gap:18px;text-align:center;color:#effff7;font:600 28px system-ui }
-#dropHint small { font-size:16px;color:#b4dace;font-weight:400 }
-#notice { max-width:min(80vw,640px);white-space:normal;overflow-wrap:anywhere }
+#dropHint:not([hidden]) {
+  position: fixed;
+  inset: 20px;
+  z-index: 10000;
+  pointer-events: none;
+  border: 2px dashed #8bd2be;
+  background: #0b2828ed;
+  border-radius: 26px;
+  display: grid;
+  place-content: center;
+  gap: 18px;
+  text-align: center;
+  color: #effff7;
+  font: 600 28px system-ui;
+}
+#dropHint small {
+  font-size: 16px;
+  color: #b4dace;
+  font-weight: 400;
+}
+#notice {
+  max-width: min(80vw, 640px);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+#details section {
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  padding-bottom: 18px;
+  border-bottom: 1px solid #fff2;
+  margin-bottom: 16px;
+}
+#details section div {
+  min-width: 0;
+}
+#details h2 {
+  font-size: 23px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+#details p {
+  color: #bfc2c8;
+  margin: 6px 0 16px;
+}
+#preview {
+  width: 112px;
+  height: 150px;
+  border-radius: 9px;
+  object-fit: contain;
+  background: #101116;
+}
+#details section button {
+  padding: 9px 12px;
+  background: #ffffff12;
+  margin: 4px 4px 0 0;
+}
+#details section button:hover {
+  background: #ffffff22;
+}
+#coverStatus:not(:empty) {
+  display: block;
+  color: #ffc5a8;
+  margin: 12px 0;
+}
+#results button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#results img {
+  width: 38px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: 4px;
+}

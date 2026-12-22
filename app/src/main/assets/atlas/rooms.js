@@ -9,6 +9,7 @@ import {
   center,
   cover,
   binding,
+  placard,
 } from "./materials.js";
 
 import { library, moulding } from "./scenery.js";
@@ -719,6 +720,27 @@ function display(p, b, i, n, env) {
     0.69,
   );
   card.material.toneMapped = false;
+  if (b.cover) {
+    // Freestanding label, inside the exhibit's picking and yaw hierarchy.
+    const sign = group(p, 1.52, -0.48, 0.1);
+    sign.rotation.y = 0.13;
+    box(sign, trim, 0, -1.64, 0, 0.06, 2.32, 0.065);
+    box(sign, trim, 0, -2.795, 0, 0.58, 0.055, 0.5);
+    box(sign, brass, 0, -2.758, 0, 0.34, 0.028, 0.27);
+    const frame = group(sign);
+    frame.rotation.x = -0.18;
+    box(frame, brass, 0, 0, 0, 0.82, 1.07, 0.064);
+    box(frame, mat(0x171615), 0, 0, 0.034, 0.786, 1.034, 0.012);
+    panel(
+      frame,
+      placard(b.cover),
+      0,
+      0,
+      0.041,
+      0.72,
+      0.96,
+    ).material.toneMapped = false;
+  }
   for (let d of [-1, 1])
     if (i + d >= 0 && i + d < n)
       softGlow(p, d * 2.74, 0.25, -2.31, 2.35, 4.7, "#ffc3821f");

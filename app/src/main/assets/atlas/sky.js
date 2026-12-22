@@ -1,6 +1,14 @@
 import { catalog } from "./catalog.js";
 import { mod } from "./materials.js";
-import { D, aim, direction, angles, rotate, position } from "./sphere.js";
+import {
+  D,
+  aim,
+  direction,
+  angles,
+  rotate,
+  position,
+  levelTween,
+} from "./sphere.js";
 import { panorama } from "./panorama.js";
 // Asterisms are labelled separately, not counted as extra IAU constellations.
 const patterns = [
@@ -240,6 +248,31 @@ export function sky({ stage, books, label, select, initial, mode }) {
   info.style.cssText =
     "position:absolute;bottom:max(15%,86px);white-space:pre-line;left:50%;transform:translateX(-50%);text-align:center;width:min(91%,540px);text-shadow:0 2px 6px #000;color:#e0e9ff;line-height:1.8;font-size:12px;pointer-events:none";
   stage.append(info);
+  const bubble = document.createElement("section");
+  bubble.className = "starNote";
+  bubble.hidden = true;
+  bubble.innerHTML =
+    '<button class="starRead"><img alt=""><span><small></small><strong></strong><em></em><span></span></span></button><button class="starMenu" aria-label="管理书籍与封面">···</button>';
+  const read = bubble.querySelector(".starRead");
+  read.onclick = () => select(chosen);
+  bubble.querySelector(".starMenu").onclick = () => select(chosen, true);
+  stage.append(bubble);
+  function describe(book, b) {
+    const img = read.querySelector("img");
+    img.hidden = !book.cover;
+    if (book.cover) img.src = book.cover;
+    else img.removeAttribute("src");
+    read.querySelector("small").textContent =
+      b.name + "   /   " + String(chosen - b.first + 1).padStart(2, "0");
+    read.querySelector("strong").textContent = book.title;
+    read.querySelector("em").textContent = book.author || "佚名";
+    read.querySelector("span span").textContent =
+      (book.kind || "TXT").toUpperCase() +
+      "  ·  " +
+      book.count +
+      " 章  ·  " +
+      (book.ci || book.ratio ? "读至第 " + (book.ci + 1) + " 章" : "未读");
+  }
   const target = () => items[current];
   function update() {
     const b = target(),
@@ -251,6 +284,9 @@ export function sky({ stage, books, label, select, initial, mode }) {
           ? "‹   返回星空"
           : "‹   " + b.name,
     );
+    info.hidden = level === 2;
+    bubble.hidden = true;
+    if (level === 2) describe(book, b);
     info.textContent =
       level === 2
         ? book.author || "佚名"
@@ -363,9 +399,12 @@ export function sky({ stage, books, label, select, initial, mode }) {
       const { at, duration, from, to } = motion,
         u = clamp((t - at) / duration, 0, 1),
         p = u * u * (3 - 2 * u);
-      cam.q.slerpQuaternions(from.q, to.q, p);
+      cam.q.copy(levelTween(from.q, to.q, p));
       cam.fov = from.fov + (to.fov - from.fov) * p;
-      if (u === 1) motion = null;
+      if (u === 1) {
+        motion = null;
+        if (level === 2) bubble.hidden = false;
+      }
     } else if (vx || vy) {
       rotate(cam.q, vx * dt, vy * dt, (cam.fov * D) / h);
       const decay = Math.exp(-dt / 215);
@@ -513,15 +552,14 @@ export function sky({ stage, books, label, select, initial, mode }) {
           on &&
           (!motion || (t - motion.at) / motion.duration > 0.56)
         ) {
+          if (level === 2 && i !== chosen) return;
           hit.push([x, y, i, 32]);
-          const title = books[i].title,
-            short = level === 2 ? title : [...title].slice(0, 8).join("");
+          if (level === 2) return;
+          const title = [...books[i].title],
+            short = title.slice(0, 8).join("") + (title.length > 8 ? "…" : "");
           const tw = Math.min(w * 0.84, short.length * 14 + 12),
             tx = clamp(x, tw / 2 + 3, w - tw / 2 - 3);
-          if (level === 2 && i !== chosen) return;
-          for (const dy of level === 2
-            ? [70, -61]
-            : [33, -29, 52, -48, 71, -67]) {
+          for (const dy of [33, -29, 52, -48, 71, -67]) {
             const ty = y + dy;
             if (
               ty < 80 ||
@@ -533,7 +571,12 @@ export function sky({ stage, books, label, select, initial, mode }) {
             )
               continue;
             occupied.push([tx, ty, tw]);
-            text(short, tx, ty, level === 2 ? 18 : 13, "#fff1bd");
+            c.fillStyle = "rgba(10,21,50,.84)";
+            c.beginPath();
+            if (c.roundRect) c.roundRect(tx - tw / 2, ty - 16, tw, 22, 9);
+            else c.rect(tx - tw / 2, ty - 16, tw, 22);
+            c.fill();
+            text(short, tx, ty, 13, "#f7f2d5");
             hit.push([tx, ty - 6, i, 17, tw]);
             break;
           }
@@ -612,6 +655,7 @@ export function sky({ stage, books, label, select, initial, mode }) {
     enter,
     back,
     start() {
+      if (level === 2) return;
       vx = vy = dx0 = dy0 = 0;
       motion = null;
     },
@@ -629,11 +673,13 @@ export function sky({ stage, books, label, select, initial, mode }) {
       }
     },
     zoom(d) {
+      if (level === 2) return;
       motion = null;
       vx = vy = 0;
       cam.fov = clamp(cam.fov * Math.exp(-d * 0.004), 3, 110);
     },
     tap({ x, y }, menu) {
+      if (level === 2 && motion) return;
       let best = Infinity,
         id = -1;
       for (const [u, v, i, r, width = 0] of hit) {

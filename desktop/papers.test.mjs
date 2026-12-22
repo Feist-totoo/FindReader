@@ -23,7 +23,10 @@ const node = () => ({
   dataset: {},
   classList: { add() {}, remove() {}, toggle() {} },
   setAttribute() {},
-  remove() {},
+  remove() {
+    if (this.parent)
+      this.parent.children = this.parent.children.filter((x) => x !== this);
+  },
   scrollIntoView() {},
   getAnimations() {
     return [];
@@ -37,6 +40,7 @@ const node = () => ({
   },
   append(...els) {
     this.children.push(...els);
+    els.forEach((el) => (el.parent = this));
   },
   set innerHTML(v) {
     this.children = v.startsWith("<button") ? [node(), node()] : [];
@@ -59,7 +63,10 @@ const node = () => ({
 globalThis.innerWidth = 400;
 globalThis.innerHeight = 800;
 const stage = node();
-const card = (k = 0) => stage.children[0].children[k];
+const card = (k = 0) =>
+  stage.children[0].children
+    .filter((el) => !el.inert)
+    .sort((a, b) => b.style.zIndex - a.style.zIndex)[k];
 let hit = 0,
   selected = -1,
   index,
@@ -96,7 +103,11 @@ function swipe(x, y, held = false, vx = 0, vy = 0) {
   deck.drag(x, y);
   deck.release(x, y, { held, vx, vy });
 }
+const original = card();
+const sibling = card(1);
 swipe(100, 100, true, 0.42, 0.28);
+assert.equal(original, card());
+assert.equal(sibling, card(1));
 assert.equal(index, 1);
 const pose = card().style.transform;
 assert.match(pose, /rotate\(-?[1-9]/);
@@ -115,6 +126,13 @@ assert.equal(card().style.transform, pose);
 swipe(0, 210);
 assert.equal(index, 2);
 assert.match(card().style.transform, /translate\(0px,0px\)/);
+const lowerPose = card(1).style.transform;
+const upperPose = card().style.transform;
+deck.dispose();
+stage.replaceChildren();
+deck = papers(input);
+assert.equal(card(1).style.transform, lowerPose);
+assert.equal(card().style.transform, upperPose);
 swipe(0, -13);
 assert.equal(index, 2);
 swipe(4, -27, false, 0, -0.95);
@@ -124,6 +142,7 @@ assert.equal(stage.children[2].textContent, "200%");
 deck.pinch(200, 400, 200, 400, 0.14);
 assert.equal(stage.children[2].textContent, "100%");
 swipe(192, 0, true);
+deck.flush();
 assert.deepEqual(JSON.parse(saved).archive, ["0"]);
 deck.dispose();
 stage.replaceChildren();
@@ -131,6 +150,16 @@ deck = papers(input);
 deck.focus(0);
 assert.equal(document.body.children.at(-1).hidden, false);
 assert.ok(!stage.children[0].children.some((el) => el.dataset.index === 0));
+deck.back();
+for (let i = 0; i < 11; i++) deck.step(1);
+deck.flush();
+assert.deepEqual(JSON.parse(saved).order, []);
+assert.equal(JSON.parse(saved).history.length, 11);
+deck.step(1);
+deck.step(-1);
+deck.flush();
+assert.equal(JSON.parse(saved).order.length, 1);
+assert.equal(JSON.parse(saved).history.length, 10);
 deck.dispose();
 console.log(
   "Desk placement, inertial rotation, lower card selection, zoom, archive and restore OK",

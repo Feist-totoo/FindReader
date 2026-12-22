@@ -4,29 +4,31 @@
 
 想做自己的书架？[Fork 仓库](https://github.com/Feist-totoo/FindReader/fork)，从[书架与阅读器 DIY 指南](docs/DIY.md)开始。用编程助手修改时，可以让它先读 [AGENTS.md](AGENTS.md)。
 
-[![最新版本](https://img.shields.io/github/v/release/Feist-totoo/FindReader?color=14786e&label=Release)](https://github.com/Feist-totoo/FindReader/releases/latest)　[Android 7.0+ 下载](https://github.com/Feist-totoo/FindReader/releases/download/v1.4.0/FindReader-v1.4.0.apk)　·　[Windows x64 下载](https://github.com/Feist-totoo/FindReader/releases/download/v1.4.0/FindReader-v1.4.0-Windows-x64.zip)　·　[更新说明与校验值](https://github.com/Feist-totoo/FindReader/releases/tag/v1.4.0)
+[![最新版本](https://img.shields.io/github/v/release/Feist-totoo/FindReader?color=14786e&label=Release)](https://github.com/Feist-totoo/FindReader/releases/latest)　[Android APK](https://github.com/Feist-totoo/FindReader/releases/download/v1.5.0/FindReader-v1.5.0.apk) · [Windows x64 独立 EXE](https://github.com/Feist-totoo/FindReader/releases/download/v1.5.0/FindReader-v1.5.0-Windows-x64.exe) · [Windows x64 便携 ZIP](https://github.com/Feist-totoo/FindReader/releases/download/v1.5.0/FindReader-v1.5.0-Windows-x64.zip) · [更新说明](https://github.com/Feist-totoo/FindReader/releases/tag/v1.5.0)
 
-[![觅览 v1.4.0 · 点击下载 Android 真机演示](art/FindReader-v1.4.0.jpg)](https://github.com/Feist-totoo/FindReader/releases/download/v1.4.0/FindReader-v1.4.0-Guide.mp4)
+![觅览阅读器](art/FindReader-v1.4.0.jpg)
 
-[下载 73 秒真机演示](https://github.com/Feist-totoo/FindReader/releases/download/v1.4.0/FindReader-v1.4.0-Guide.mp4) · [中文字幕](https://github.com/Feist-totoo/FindReader/releases/download/v1.4.0/FindReader-v1.4.0-Guide.srt) · [六座书阁](docs/1.3.2-六座书阁.md) · [导入说明与实测](docs/IMPORT.md)
+[六座书阁](docs/1.3.2-六座书阁.md) · [导入说明与实测](docs/IMPORT.md)
 
-## 安装 v1.4.0
+## 安装 v1.5.0
 
-- **Android**　APK 沿用 GitHub v1.0.0 的调试签名和包名 `com.quark.reader`，版本代码为 10，可直接覆盖安装。书架使用本地 WebView 资源，正文使用 Kotlin 原生视图。
-- **Windows x64**　完整解压 ZIP 后启动 `FindReader/FindReader.exe`。便携版未做代码签名。可拖入书籍，按 Ctrl+O 导入，Ctrl+F 搜索，Page Up 和 Page Down 翻页。
+- **Android 7.0 及以上**　APK 使用 Release 构建，沿用此前 GitHub 版本的签名与包名 `com.quark.reader`，版本代码为 11。已安装同签名旧版的用户可直接覆盖安装。
+- **Windows x64**　直接运行独立 EXE，或完整解压 ZIP 后启动 `FindReader/FindReader.exe`。两种形式均已包含运行环境，未做 Windows 代码签名。按 Ctrl+O 导入，Ctrl+F 搜索，Page Up 和 Page Down 翻页。
 - 两端书库和阅读进度各自保存。Windows 版主打本地阅读，联网书源和章节下载由 Android 版提供。
 
 ## 选一座书架
+
+在书籍的「···」里选「自定义封面」即可从本机选图。书阁、收藏馆可长按书籍，Windows 也可右键。图片仅用于当前设备上的这本书，可以随时换图或恢复默认。
 
 首次进入默认打开 CLI。每种书架都有可跳过的分步演示，Android 在风格菜单中重播，Windows 按 F1 重播。
 
 | 风格 | 试一试 |
 | --- | --- |
-| **CLI** | 输入书名筛选，输入 `open 3` 打开第 3 号书，输入 `help` 查看命令。 |
+| **CLI** | 操作向下追加命令和结果。输入书名筛选，`open 3` 阅读第 3 本，`info 3` 管理封面，`help` 查看命令。 |
 | **书阁** | 上下滑动穿过破碎、重组的书架，点架号直达长安、佛罗伦萨、伊斯法罕、京都、亚历山大或雅典。 |
-| **简约** | 长按移动书卡，双指缩放桌面。上划丢出顶层书卡，下划取回，也可以拖入右侧抽屉归档。 |
-| **收藏馆** | 在独立展柜间每次转身 90°，点书或说明牌阅读。 |
-| **星空** | 拖动探索以广州夏夜为参考的星空，越过水面看另一半天球。选中星座后，点亮的星辰会显示书名。 |
+| **简约** | 长按抬起后自由散放，轻点露出的卡片阅读。上划丢出顶层，下划依次取回。拖空白处平移，双指缩放，右侧抽屉可归档。 |
+| **收藏馆** | 在独立展柜间每次转身 90°，点书或说明牌阅读，自选封面陈列在展柜旁的立牌上。 |
+| **星空** | 拖动探索以广州夏夜为参考的星空，越过水面看另一半天球。视角保持水平。选中星座后轻点亮星，在气泡中查看封面、书名和进度。 |
 
 ![六座书阁实景对照](art/validation-1.3.2/six.jpg)
 
@@ -42,7 +44,7 @@
 
 ## 自己修改
 
-- **先试配色**　下载 [青简主题包](https://github.com/Feist-totoo/FindReader/releases/download/v1.4.0/FindReader-v1.4.0-Jade.zip)，在 Android 的书架风格菜单中导入。修改 [theme.json](examples/jade/theme.json) 即可调整书架和阅读配色。
+- **先试配色**　将[青简主题示例](examples/jade/theme.json)保存为 `theme.json`，压缩成 ZIP 并确保文件位于压缩包根目录，然后在 Android 的书架风格菜单中导入。
 - **调整画面与交互**　[DIY 指南](docs/DIY.md)列出五种场景的入口、光照材质、手势、菜单和进度代码，附新增风格步骤和 Agent 任务示例。
 - **准备测试素材**　运行 `python tools/samples/fetch.py` 下载三本样书，追加 `--all` 下载 11 本。样书保存在 `output/public-books/`。改文档解析器前先看[导入说明](docs/IMPORT.md)。
 
@@ -62,7 +64,7 @@ cd FindReader
 
 ### Windows x64
 
-准备 Node.js 和 Electron 45.7.0 的 Windows x64 运行时压缩包。在项目根目录用 PowerShell 运行以下命令，将运行时路径换成本机文件路径。
+准备 Node.js、NSIS 3 和 Electron 45.7.0 的 Windows x64 运行时压缩包。构建输出完整 ZIP 和自解压运行的 EXE。可用 `-MakeNSIS` 指定 `makensis.exe` 的路径，仅本地调试可使用 `-StageOnly`。在项目根目录用 PowerShell 运行以下命令，将运行时路径换成本机文件路径。
 
 ```powershell
 npm ci --prefix desktop

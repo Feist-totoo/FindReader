@@ -68,6 +68,14 @@ git switch -c feature/tea-shelf
 | 室内陈设 | `chamber.js`、`interiors.js`、`joinery.js`、`scenery.js` | 墙面、梁柱、书架构件和局部装饰。先改具体厅室，避免改变所有地点的相机。 |
 | 穿梭动效 | `fracture.js`、`voyage.js`、`lens.js`、`rooms.js` | 破碎、穿行、相机与落位。在动画中途、结束帧及中断后复查焦点。 |
 
+### 封面和手势
+
+- Android 由 `MainActivity.showActions` 打开系统选图器，`ShelfCover.change` 在后台解码，再原子替换 `covers/<id>.img`。`AtlasShelf.update` 只把本次书目里的封面映射给 WebView。Windows 在 `desktop.js` 将缩小后的 JPEG 存入 IndexedDB 的 `customCover` 字段，原有 `cover` 仍保留。不要持久化临时 Blob 地址。
+- 场景读取 `book.cover`。书阁和收藏馆使用 `materials.js` 的 `paintPhoto`，简约使用 `.paper.photo`，星空在 `sky.js` 的 `describe` 中填入气泡。无图时保留默认装帧。切换图片需检查长书名、横图、透明图片及恢复默认。
+- 简约在 `main.js` 通过首次越过 10 像素的采样时间判定长按。420 毫秒后移动已抬起的卡片，提前滑动则按方向翻动顶层。`papers.js` 将手动坐标、纸堆、划走记录和抽屉分开按 ID 保存。用 `desktop/papers.test.mjs` 检查中断、缩放和重入。
+- 星空的 `heading`、`rotate`、`levelTween` 使用方位角和俯仰角，摄像机的右向量始终水平。修改自动对准时也要运行 `desktop/atlas.test.mjs` 的两极和跨零度测试。
+- CLI 的 `parseCommand` 只解析阅读器操作。在 `run` 里面更新选择、回显命令，`show` 追加结果。`IntersectionObserver` 为最新书单分批加载，每批 24 项。旧书单可以手动展开，返回书架时会话重放最近 12 次操作。
+
 ### 新增风格的最短路径
 
 1. 在 `atlas` 新增模块。沿用 `terminal.js` 或 `papers.js` 的工厂调用结构，接收 `{stage, books, select, label, mode, initial}`。读 `books[i].id` 和 `title` 显示内容。以书籍 ID 打开，不能把数组序号持久化为书籍 ID。

@@ -1,4 +1,4 @@
-param([switch]$StageOnly,[string]$Runtime)
+param([switch]$StageOnly,[string]$Runtime,[string]$MakeNSIS)
 $ErrorActionPreference='Stop'
 Push-Location $PSScriptRoot
 try {
@@ -34,6 +34,15 @@ if (!$StageOnly) {
     $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
     tar.exe -a -cf "../dist/FindReader-$version-Windows-x64.zip" -C build FindReader
     if ($LASTEXITCODE) { throw 'Zip failed' }
+    if (!$MakeNSIS) {
+        $MakeNSIS = (Get-Command makensis.exe -ErrorAction SilentlyContinue).Source
+        if (!$MakeNSIS) {
+            $MakeNSIS = (Get-ChildItem "$env:LOCALAPPDATA/electron-builder/Cache/nsis/nsis-*/makensis.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1).FullName
+        }
+    }
+    if (!$MakeNSIS) { throw 'Specify -MakeNSIS path to NSIS 3 makensis.exe for the self-contained Windows EXE.' }
+    & $MakeNSIS /V2 /INPUTCHARSET UTF8 "/DPRODUCT_VERSION=$version" portable.nsi
+    if ($LASTEXITCODE) { throw 'Portable EXE failed' }
 }
 
 } finally { Pop-Location }

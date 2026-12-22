@@ -101,7 +101,7 @@ internal class AtlasShelf(private val host: MainActivity) : WebView(host), Shelf
                 .put("added", book.addedAt).put("ci", book.lastCi).put("ratio", book.lastRatio)
             val cover = File(Books.dirCovers(context), book.id + ".img")
             if (cover.isFile) {
-                val key = "cover-${files.size}-${cover.lastModified()}.jpg"
+                val key = "cover-${android.net.Uri.encode(book.id)}-${cover.lastModified()}-${cover.length()}.jpg"
                 files[key] = cover
                 json.put("cover", key)
             }

@@ -4,7 +4,7 @@ export function paperHold(start, event) {
   const crossing =
     event
       .getCoalescedEvents?.()
-      .find((p) => Math.hypot(p.clientX - start.x, p.clientY - start.y) > 7) ||
+      .find((p) => Math.hypot(p.clientX - start.x, p.clientY - start.y) > 10) ||
     event;
   return crossing.timeStamp - start.timeStamp >= holdMs;
 }
@@ -23,8 +23,13 @@ export function papers({ stage, books, select, label, initial, mode }) {
     el.querySelector("strong").textContent = book.title;
     el.querySelector("em").textContent = book.author || "佚名";
     const img = document.createElement(book.cover ? "img" : "div");
-    if (book.cover) img.src = book.cover;
-    else {
+    if (book.cover) {
+      img.alt = book.title;
+      img.decoding = "async";
+      img.draggable = false;
+      img.src = book.cover;
+      el.classList.add("photo");
+    } else {
       img.className = "seal";
       img.textContent = book.title.slice(0, 2);
     }
@@ -52,14 +57,26 @@ export function papers({ stage, books, select, label, initial, mode }) {
   const unpack = (ids) =>
     (ids || []).map((id) => byId.get(id)).filter((i) => i !== undefined);
   const archived = new Set(unpack(saved.archive));
+  const history = [...new Set(unpack(saved.history))].filter(
+    (i) => !archived.has(i),
+  );
+  const absent = new Set([...archived, ...history]);
   const order = new Set(unpack(saved.order));
-  for (let i = 0; i < books.length; i++) if (!archived.has(i)) order.add(i);
-  const deck = [...order].filter((i) => !archived.has(i));
+  for (let i = 0; i < books.length; i++) if (!absent.has(i)) order.add(i);
+  const deck = [...order].filter((i) => !absent.has(i));
+  // Only manually placed cards occupy permanent desk slots. The pile has a
+  // small, independent cache so reordering never fans its neighbours out.
+  const pilePos = new Map(
+    (saved.pile || [])
+      .filter(([id]) => byId.has(id) && !absent.has(byId.get(id)))
+      .map(([id, p]) => [byId.get(id), p]),
+  );
   const slots = new Map(
     (saved.poses || [])
       .filter(([id]) => byId.has(id))
       .map(([id, p]) => [byId.get(id), p]),
   );
+  for (const i of absent) slots.delete(i);
   const clamp = (v, b) => Math.max(-b, Math.min(v, b));
   let zoom = saved.zoom || 1.55,
     panX = saved.panX || 0,
@@ -87,7 +104,13 @@ export function papers({ stage, books, select, label, initial, mode }) {
     hover = false;
   const cards = new Map(),
     id = (i) => books[i].id;
+  let saveTimer;
   function save() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(flush, 120);
+  }
+  function flush() {
+    clearTimeout(saveTimer);
     clearTimeout(zoomTimer);
     try {
       localStorage.setItem(
@@ -97,7 +120,9 @@ export function papers({ stage, books, select, label, initial, mode }) {
           panX,
           panY,
           order: deck.map(id),
+          history: history.map(id),
           archive: [...archived].map(id),
+          pile: [...pilePos].map(([i, p]) => [id(i), p]),
           poses: [...slots].map(([i, p]) => [id(i), p]),
         }),
       );
@@ -148,6 +173,11 @@ export function papers({ stage, books, select, label, initial, mode }) {
         '<button></button><button aria-label="放回桌面" title="放回桌面">↩</button>';
       row.children[0].textContent = books[i].title;
       row.children[0].onclick = () => select(i);
+      const more = document.createElement("button");
+      more.setAttribute("aria-label", "管理书籍");
+      more.textContent = "···";
+      more.onclick = () => select(i, true);
+      row.append(more);
       row.children[1].onclick = () => {
         archived.delete(i);
         deck.unshift(i);
@@ -170,39 +200,63 @@ export function papers({ stage, books, select, label, initial, mode }) {
   };
   function pose(i, k = deck.indexOf(i)) {
     if (slots.has(i)) return slots.get(i);
-    return k
+    if (pilePos.has(i)) return pilePos.get(i);
+    // A few edges and titles peek out around the centre. Once a page is
+    // visible, even its default pose is independent of the current z-order.
+    const offsets = [
+      [0, 0],
+      [-0.205, -0.175],
+      [0.24, 0.136],
+      [0.135, -0.094],
+      [-0.168, 0.115],
+      [0.04, 0.02],
+    ];
+    const [x, y] = offsets[k ? 1 + ((i + 4) % 5) : 0];
+    const q = k
       ? {
-          x: Math.sin(7 * i + 1) * Math.min(7, k) * 0.016,
-          y: Math.cos(3 * i + 1) * Math.min(7, k) * 0.013,
-          a: Math.sin(5 * i + 2) * Math.min(k, 7) * 3.8,
+          x: x + Math.sin(7 * i + 1) * 0.03,
+          y: y + Math.cos(3 * i + 1) * 0.024,
+          a: Math.sin(5 * i + 2) * 12.5,
         }
-      : { x: 0, y: 0, a: 0 };
+      : { x, y, a: 0 };
+    pilePos.set(i, q);
+    return q;
   }
   function tx({ x, y, a }, scale = 1, lift = 0) {
     return `translate(-50%,-50%) translate(${x * innerWidth}px,${y * innerHeight - lift}px) rotate(${a}deg) scale(${scale})`;
   }
   function drawStack() {
-    cards.clear();
-    desk.replaceChildren();
-    // Virtualize the untouched pile. Always keep every hand-placed card on the desk.
+    const visible = new Set();
     let pile = 0;
     for (let k = 0; k < deck.length; k++) {
       const i = deck[k];
-      if (!slots.has(i) && ++pile > 8) continue;
-      const el = paper(i);
-      el.dataset.index = i;
+      if (!slots.has(i) && ++pile > 6) continue;
+      visible.add(i);
+      let el = cards.get(i);
+      if (!el) {
+        el = paper(i);
+        el.dataset.index = i;
+        cards.set(i, el);
+        desk.append(el);
+      }
       el.style.transform = tx(pose(i, k));
       el.style.zIndex = deck.length - k;
-      if (k && !slots.has(i)) el.classList.add("stacked");
-      desk.append(el);
-      cards.set(i, el);
+      el.classList.toggle("stacked", !!k && !slots.has(i));
+    }
+    for (const [i, el] of cards) {
+      if (visible.has(i)) continue;
+      el.remove();
+      cards.delete(i);
+      pilePos.delete(i);
     }
     const first = deck[0];
     label(
       first === undefined
-        ? archived.size
-          ? "查看归档"
-          : "暂无档案"
+        ? history.length
+          ? "取回上一本"
+          : archived.size
+            ? "查看归档"
+            : "暂无档案"
         : String(first + 1).padStart(2, "0") + "   /   " + books.length,
     );
     if (first !== undefined) sessionStorage.setItem("last-" + mode, id(first));
@@ -222,108 +276,114 @@ export function papers({ stage, books, select, label, initial, mode }) {
     });
     if (done) a.onfinish = done;
   }
-  function inFlight(el, dx, dy, angle, returning) {
-    const frames = [];
-    for (let j = 0; j <= 20; j++) {
-      const u = j / 20;
-      const p = returning ? 1 - u : u;
-      frames.push({
-        transform: tx(
-          {
-            x: dx * p + 0.14 * Math.sin(p * Math.PI),
-            y: dy * p - 0.28 * Math.sin(p * Math.PI),
-            a: angle * p,
-          },
-          1 - 0.48 * p,
-        ),
-        opacity: Math.min(1, 4 * (1 - p)),
-      });
-    }
-    tween(el, frames, 570, returning ? undefined : () => el.remove());
-  }
-  function land(i, from) {
-    panX = panY = 0;
-    slots.set(i, { x: 0, y: 0, a: 0 });
+  function land(i, preview) {
+    // Return to the centre of the visible desk without moving its other cards.
+    const target = {
+      x: (-2 * panX) / zoom,
+      y: (-2 * panY) / zoom,
+      a: (Math.random() - 0.5) * 13,
+    };
+    // Restored sheets form a pile too. Keep the manually placed set bounded
+    // to pages the user deliberately scattered.
+    slots.delete(i);
+    pilePos.set(i, target);
+    const bend = gesture?.bend ?? (Math.random() < 0.5 ? -1 : 1);
+    const from =
+      preview?.style.transform ||
+      tx(
+        { x: target.x + 0.36 * bend, y: target.y - 1.72 / zoom, a: bend * 63 },
+        0.55,
+      );
+    preview?.remove();
+    restore = null;
     drawStack();
     save();
     const el = cards.get(i);
-    if (from) {
-      tween(
-        el,
-        [
-          { transform: from },
-          {
-            transform: tx(
-              { x: gesture.bend * 0.048, y: -0.085, a: gesture.bend * 8 },
-              1.052,
-            ),
-            offset: 0.65,
-          },
-          {
-            transform: tx({ x: 0, y: 0.008, a: -gesture.bend * 2 }, 1),
-            offset: 0.88,
-          },
-          { transform: el.style.transform },
-        ],
-        445,
-      );
-    } else
-      inFlight(
-        el,
-        (Math.random() - 0.5) * 0.92,
-        -1.42,
-        (Math.random() - 0.5) * 128,
-        true,
-      );
+    tween(
+      el,
+      [
+        { transform: from },
+        {
+          transform: tx(
+            {
+              ...target,
+              x: target.x - 0.055 * bend,
+              y: target.y - 0.12,
+              a: target.a - 10 * bend,
+            },
+            1.04,
+          ),
+          offset: 0.65,
+        },
+        {
+          transform: tx({
+            ...target,
+            y: target.y + 0.018,
+            a: target.a + bend * 2,
+          }),
+          offset: 0.89,
+        },
+        { transform: tx(target) },
+      ],
+      485,
+    );
   }
-  function step(dir) {
-    if (!deck.length || !dir) return;
+  function step(dir, fromSwipe = false) {
+    if (!dir || (gesture && !fromSwipe)) return;
     closePanel();
     if (dir < 0) {
-      const i = deck.pop();
+      if (!history.length) return;
+      const i = history.pop();
       deck.unshift(i);
-      land(i, restore?.style.transform);
-      restore = null;
+      land(i, restore);
       return;
     }
-    const i = deck.shift(),
+    if (!deck.length) return;
+    const i = deck[0],
       el = cards.get(i),
-      at = slots.get(i);
+      start = peak || pose(i);
+    el.getAnimations().forEach((a) => a.cancel());
+    cards.delete(i);
     slots.delete(i);
-    deck.push(i);
+    pilePos.delete(i);
+    history.push(deck.shift());
     drawStack();
     save();
     el.inert = true;
+    el.style.pointerEvents = "none";
     el.style.zIndex = deck.length + 2;
-    desk.append(el);
-    const a = (24 + Math.random() * 55) * (Math.random() < 0.5 ? -1 : 1),
-      dx = (Math.random() - 0.5) * 0.68;
-    const start = peak || at || { x: 0, y: 0, a: 0 };
+    const turn = (26 + Math.random() * 43) * (Math.random() < 0.5 ? -1 : 1);
+    const drift = (Math.random() - 0.5) * 0.63;
     const frames = [];
-    for (let j = 0; j <= 20; j++) {
-      const u = j / 20;
+    for (let j = 0; j <= 16; j++) {
+      const u = j / 16;
       frames.push({
         transform: tx(
           {
-            x: start.x + dx * u + 0.13 * Math.sin(Math.PI * u),
-            y: start.y - (start.y + 1.55) * u - 0.19 * Math.sin(Math.PI * u),
-            a: start.a + a * u,
+            x: start.x + drift * u + 0.085 * Math.sin(Math.PI * u),
+            y:
+              start.y -
+              (start.y + (2 * panY + 1.78) / zoom) * u -
+              0.11 * Math.sin(Math.PI * u),
+            a: start.a + turn * u,
           },
           1 - 0.55 * u,
         ),
         opacity: Math.min(1, 4 * (1 - u)),
       });
     }
-    tween(el, frames, 520, () => el.remove());
+    tween(el, frames, 460, () => el.remove());
   }
   function reset() {
     restore?.remove();
     restore = undefined;
     peak = undefined;
+    if (gesture?.kind === "flip" && deck.length)
+      cards.get(deck[0]).style.transform = tx(pose(deck[0]));
     if (gesture?.el) {
       const { el, at, z } = gesture;
       el.style.transform = tx(at);
-      el.style.boxShadow = "";
+      el.classList.remove("lifted");
       el.style.zIndex = z;
     }
     lip.classList.remove("drop");
@@ -339,9 +399,17 @@ export function papers({ stage, books, select, label, initial, mode }) {
       return;
     }
     closePanel();
+    const past = history.indexOf(i);
+    if (past >= 0) {
+      history.splice(past, 1);
+      deck.unshift(i);
+      land(i);
+      return;
+    }
     const k = deck.indexOf(i);
     if (k < 0) return;
-    deck.push(...deck.splice(0, k));
+    deck.splice(k, 1);
+    deck.unshift(i);
     panX = panY = 0;
     if (slots.has(i)) {
       panX = (-slots.get(i).x * zoom) / 2;
@@ -362,8 +430,9 @@ export function papers({ stage, books, select, label, initial, mode }) {
   }
   function start(p) {
     const edge =
-      p.x >= innerWidth - 28 ||
-      document.elementFromPoint(p.x, p.y)?.closest(".lip");
+      !document.documentElement?.classList.contains("quiet") &&
+      (p.x >= innerWidth - 18 ||
+        document.elementFromPoint(p.x, p.y)?.closest(".lip"));
     const i = edge ? undefined : under(p),
       el = cards.get(i);
     if (el && el.getAnimations().length) {
@@ -380,6 +449,7 @@ export function papers({ stage, books, select, label, initial, mode }) {
       };
       el.getAnimations().forEach((a) => a.cancel());
       el.style.transform = tx(at);
+      pilePos.delete(i);
       slots.set(i, at);
     }
     gesture = {
@@ -387,6 +457,7 @@ export function papers({ stage, books, select, label, initial, mode }) {
       el,
       at: el ? pose(i) : null,
       z: el?.style.zIndex,
+      kind: edge ? "edge" : null,
       p,
       edge,
       px: panX,
@@ -398,7 +469,8 @@ export function papers({ stage, books, select, label, initial, mode }) {
     const { el, at, z } = gesture;
     lifted = active;
     el.style.zIndex = active ? deck.length + 3 : z;
-    el.style.boxShadow = active ? "12px 34px 52px #24170466" : "";
+    gesture.kind = active ? "move" : null;
+    el.classList.toggle("lifted", active);
     el.style.transform = tx(at, active ? 1.07 : 1, active ? 16 : 0);
   }
   function drag(dx, dy) {
@@ -408,18 +480,26 @@ export function papers({ stage, books, select, label, initial, mode }) {
       if (dx < -16) openIfClosed();
       return;
     }
+    if (!gesture.kind) {
+      // Lock the first deliberate direction until release, including reversals.
+      if (!el && zoom > 1 && deck.length) gesture.kind = "pan";
+      else if (Math.abs(dy) > Math.abs(dx) * 1.08) gesture.kind = "flip";
+      else gesture.kind = "ignore";
+    }
+    if (gesture.kind === "ignore") return;
     if (lifted) {
       const x = p.x + dx;
       if (
-        x > innerWidth - 38 &&
+        !document.documentElement?.classList.contains("quiet") &&
+        x > innerWidth - 32 &&
         drawer.hidden &&
-        p.y + dy > innerHeight * 0.12 &&
-        p.y + dy < innerHeight * 0.88
+        p.y + dy > innerHeight * 0.42 &&
+        p.y + dy < innerHeight * 0.58
       ) {
         hover = true;
         openPanel();
       }
-      const inDrawer = dropZone({ x, y: p.y + dy });
+      const inDrawer = !drawer.hidden && dropZone({ x, y: p.y + dy });
       drawer.classList.toggle("drop", inDrawer);
       lip.classList.toggle("drop", inDrawer);
       if (!inDrawer && hover) {
@@ -440,18 +520,19 @@ export function papers({ stage, books, select, label, initial, mode }) {
       el.style.transform = tx(peak, 1.075, 17);
       return;
     }
-    if (!el && zoom > 1) {
+    if (gesture.kind === "pan") {
       gesture.pan = true;
       panX = px + dx / innerWidth;
       panY = py + dy / innerHeight;
       view();
       return;
     }
-    if (!deck.length || Math.abs(dx) > Math.abs(dy)) return;
+    if (!deck.length && !history.length) return;
     const top = deck[0];
     if (dy < 0) {
       restore?.remove();
       restore = undefined;
+      if (top === undefined) return;
       const pos = pose(top);
       peak = {
         x: pos.x + (dx * 0.4) / zoom / innerWidth,
@@ -460,18 +541,24 @@ export function papers({ stage, books, select, label, initial, mode }) {
       };
       cards.get(top).style.transform = tx(peak);
     } else {
-      cards.get(top).style.transform = tx(pose(top));
+      if (top !== undefined) cards.get(top).style.transform = tx(pose(top));
+      peak = undefined;
+      if (!history.length) return;
       if (!restore) {
         gesture.bend =
           (0.5 + 0.5 * Math.random()) * (Math.random() < 0.5 ? 1 : -1);
-        restore = paper(deck[deck.length - 1]);
+        restore = paper(history[history.length - 1]);
         restore.style.zIndex = deck.length + 1;
         restore.inert = true;
         desk.append(restore);
       }
-      const k = Math.max(0.16, 1 - dy / (innerHeight * 0.65));
+      const k = Math.max(0.16, 1 - dy / (innerHeight * 0.42));
       restore.style.transform = tx(
-        { x: gesture.bend * 0.23 * k, y: -1.45 * k, a: gesture.bend * 41 * k },
+        {
+          x: gesture.bend * 0.23 * k - (2 * panX) / zoom,
+          y: (-1.48 * k - 2 * panY) / zoom,
+          a: gesture.bend * 41 * k,
+        },
         1 - 0.38 * k,
       );
     }
@@ -480,6 +567,7 @@ export function papers({ stage, books, select, label, initial, mode }) {
     if (drawer.hidden) openPanel();
   }
   function dropZone(p) {
+    if (drawer.hidden) return false;
     const rect = drawer.getBoundingClientRect();
     return (
       !drawer.hidden &&
@@ -502,6 +590,10 @@ export function papers({ stage, books, select, label, initial, mode }) {
       return;
     }
     if (lifted) {
+      if (!peak) {
+        reset();
+        return;
+      }
       if (dropZone({ x: p.x + dx, y: p.y + dy })) {
         archived.add(i);
         deck.splice(deck.indexOf(i), 1);
@@ -527,9 +619,17 @@ export function papers({ stage, books, select, label, initial, mode }) {
       let { x, y, a } = from,
         ux = (vx * 2) / zoom / innerWidth,
         uy = (vy * 2) / zoom / innerHeight,
-        spin = torque * 0.009;
-      const bx = 1 - el.offsetWidth / 2 / innerWidth,
-        by = 1 - el.offsetHeight / 2 / innerHeight;
+        spin = torque * 0.006;
+      // Keep a grabbable part inside the current viewport at every zoom.
+      const halfX = (el.offsetWidth * 0.5) / innerWidth,
+        halfY = (el.offsetHeight * 0.5) / innerHeight;
+      const bx = Math.min(0.93, 1 - halfX * 0.28),
+        by = Math.min(0.94, 1 - halfY * 0.37);
+      const bound = (v, b, pan, margin) =>
+        clamp(
+          clamp(v + (2 * pan) / zoom, 1 / zoom + margin) - (2 * pan) / zoom,
+          b,
+        );
       for (let k = 0; k <= 32; k++) {
         const u = k / 32;
         final = { x, y, a };
@@ -539,13 +639,15 @@ export function papers({ stage, books, select, label, initial, mode }) {
         x += ux * 16;
         y += uy * 16;
         a += spin * 16;
-        if (Math.abs(x) > bx) {
-          x = clamp(x, bx);
+        const xx = bound(x, bx, panX, halfX * 0.32),
+          yy = bound(y, by, panY, halfY * 0.08);
+        if (Math.abs(xx - x) > 0.00001) {
+          x = xx;
           ux *= -0.34;
           spin *= -0.67;
         }
-        if (Math.abs(y) > by) {
-          y = clamp(y, by);
+        if (Math.abs(yy - y) > 0.00001) {
+          y = yy;
           uy *= -0.34;
           spin *= -0.67;
         }
@@ -554,8 +656,7 @@ export function papers({ stage, books, select, label, initial, mode }) {
         spin *= 0.89;
       }
       reset();
-      // Freeze visible neighbours before changing the z-order.
-      for (const j of cards.keys()) if (!slots.has(j)) slots.set(j, pose(j));
+      pilePos.delete(i);
       slots.set(i, final);
       deck.splice(deck.indexOf(i), 1);
       deck.unshift(i);
@@ -564,19 +665,30 @@ export function papers({ stage, books, select, label, initial, mode }) {
       cards.get(i).animate(frames, { duration: 512, easing: "linear" });
       return;
     }
-    if (peak && deck.length)
-      cards.get(deck[0]).style.transform = tx(pose(deck[0]));
-    if (
+    const flip =
+      gesture.kind === "flip" &&
       !d.held &&
       Math.abs(dy) > Math.abs(dx) &&
-      Math.abs(dy) + Math.max(0, Math.sign(dy) * d.vy) * 95 >
-        Math.min(74, innerHeight * 0.087)
-    )
-      step(dy < 0 ? 1 : -1);
+      Math.abs(dy) > 14 &&
+      Math.abs(dy) + Math.max(0, Math.sign(dy) * d.vy) * 85 >
+        Math.min(74, innerHeight * 0.087);
+    if (flip) {
+      gesture.el = null;
+      gesture.kind = null;
+      step(dy < 0 ? 1 : -1, true);
+    } else if (peak && deck.length) {
+      tween(
+        cards.get(deck[0]),
+        [{ transform: tx(peak) }, { transform: tx(pose(deck[0])) }],
+        195,
+      );
+    }
     reset();
   }
   drawStack();
+  globalThis.addEventListener?.("pagehide", flush);
   return {
+    flush,
     start,
     lift,
     drag,
@@ -586,7 +698,7 @@ export function papers({ stage, books, select, label, initial, mode }) {
     pinch,
     closePanel,
     back: closePanel,
-    resize: view,
+    resize: drawStack,
     draw() {},
     cancel() {
       reset();
@@ -606,11 +718,13 @@ export function papers({ stage, books, select, label, initial, mode }) {
     },
     enter() {
       if (deck.length) select(deck[0]);
+      else if (history.length) step(-1);
       else openPanel();
     },
     dispose() {
       clearTimeout(fadeTimer);
-      save();
+      globalThis.removeEventListener?.("pagehide", flush);
+      flush();
       drawer.remove();
     },
   };

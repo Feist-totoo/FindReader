@@ -3,7 +3,11 @@
 <button id="help" title="演示 F1">?</button><button id="search" title="搜索 Ctrl+F">搜索</button><button id="add" title="打开 Ctrl+O">＋ 导入</button></header>
 <input hidden type="file" multiple accept=".txt,.epub,.zip,.rar,.doc,.docx,.pdf" id="files">
 <dialog id="finder"><input id="keyword" placeholder="搜索书名或作者" autofocus><div id="results"></div></dialog>
-<dialog id="details"><h2></h2><p></p><button id="remove">移出书架</button><button id="read">开始阅读</button><button id="close">关闭</button></dialog>
+<dialog id="details">
+<section><img id="preview" alt="" hidden><div><h2></h2><p></p>
+<input type="file" hidden id="pickCover" accept="image/*">
+<button id="uploadCover">自定义封面</button><button id="resetCover">恢复默认封面</button>
+</div></section><small id="coverStatus" role="status"></small><button id="remove">移出书架</button><button id="read">开始阅读</button><button id="close">关闭</button></dialog>
 <div id="dropHint" hidden>松开添加到书架<small>TXT · EPUB · PDF · DOC · DOCX　或单个 ZIP / RAR</small></div>
 <div id="notice" hidden></div>
 <script src="library-store.js"></script><script src="vendor/fflate.js"></script><script src="importer.js"></script><script src="stream.js"></script><script src="documents.js"></script><script src="desktop.js"></script>

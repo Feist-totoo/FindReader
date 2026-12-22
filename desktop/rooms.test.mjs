@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { shelfPlan, swipe } from "../app/src/main/assets/atlas/rooms.js";
 import { facets } from "../app/src/main/assets/atlas/fracture.js";
 import { random } from "../app/src/main/assets/atlas/materials.js";
-import { filterBooks } from "../app/src/main/assets/atlas/terminal.js";
+import {
+  filterBooks,
+  parseCommand,
+} from "../app/src/main/assets/atlas/terminal.js";
 import { track } from "../app/src/main/assets/atlas/voyage.js";
 
 // Both directions share a continuous track. The small settling movement
@@ -76,3 +79,10 @@ assert.deepEqual(filterBooks(books, "不存在"), []);
 console.log(
   "Book ranges, swipe direction, flight paths, fragment coverage and CLI matching OK",
 );
+
+assert.deepEqual(parseCommand(" info #002 "), { op: "info", index: 1 });
+assert.deepEqual(parseCommand("12"), { op: "open", index: 11 });
+assert.deepEqual(parseCommand("find 1984"), { op: "find", term: "1984" });
+assert.deepEqual(parseCommand("夜航 船"), { op: "find", term: "夜航 船" });
+assert.deepEqual(parseCommand("open 夜航 船"), { op: "open", term: "夜航 船" });
+assert.deepEqual(parseCommand("NEXT"), { op: "next" });
