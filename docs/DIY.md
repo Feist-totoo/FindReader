@@ -59,7 +59,7 @@ git switch -c feature/tea-shelf
 
 | 视图标识 | 代码入口 | 应该在哪修改 |
 | --- | --- | --- |
-| `cli` | `terminal.js` | 输入解析、编号、匹配、帮助文字。终端是书架命令面板，命令只调用阅读器功能。 |
+| `cli` | `terminal.js`、`terminal.css` | 字符画、命令解析、分页、触控与键盘。终端使用独立的 Shadow DOM，外层工具栏样式在 `shelves.css` 和 `desktop/desktop.css`。 |
 | `antique` | `rooms.js`、`worlds.js` | 分架与场景顺序。改变每架容量前看 `shelfPlan` 和 `desktop/rooms.test.mjs`。 |
 | `gallery` | `rooms.js` 的 gallery 分支 | 独立展柜、支架、光束、转身角度和命中计算。测试首尾、单书与连续横划。 |
 | `minimal` | `papers.js` | 书卡层级、长按、缩放、抛出、抽屉和复位。改变画面坐标时同步反算触点。 |
@@ -72,9 +72,11 @@ git switch -c feature/tea-shelf
 
 - Android 由 `MainActivity.showActions` 打开系统选图器，`ShelfCover.change` 在后台解码，再原子替换 `covers/<id>.img`。`AtlasShelf.update` 只把本次书目里的封面映射给 WebView。Windows 在 `desktop.js` 将缩小后的 JPEG 存入 IndexedDB 的 `customCover` 字段，原有 `cover` 仍保留。不要持久化临时 Blob 地址。
 - 场景读取 `book.cover`。书阁和收藏馆使用 `materials.js` 的 `paintPhoto`，简约使用 `.paper.photo`，星空在 `sky.js` 的 `describe` 中填入气泡。无图时保留默认装帧。切换图片需检查长书名、横图、透明图片及恢复默认。
-- 简约在 `main.js` 通过首次越过 10 像素的采样时间判定长按。420 毫秒后移动已抬起的卡片，提前滑动则按方向翻动顶层。`papers.js` 将手动坐标、纸堆、划走记录和抽屉分开按 ID 保存。用 `desktop/papers.test.mjs` 检查中断、缩放和重入。
+- 简约在 `main.js` 通过首次越过 10 像素的采样时间判定长按。420 毫秒后移动已抬起的卡片，提前滑动则按方向翻动顶层。`papers.js` 将手动坐标、纸堆、划走记录和抽屉分开按 ID 保存。`drawStack` 只铺出前 6 张和手动摆放的卡片，另缓存至多 5 个相邻节点。`stopMotion` 按动画时间接续当前位置，反向滑动从 `outgoing` 取回同一张卡片。连续翻动停下 720 毫秒后保存，离开时立即写入。用 `desktop/papers.test.mjs` 检查中断、快速反向、短滑取消、缩放和重入。
 - 星空的 `heading`、`rotate`、`levelTween` 使用方位角和俯仰角，摄像机的右向量始终水平。修改自动对准时也要运行 `desktop/atlas.test.mjs` 的两极和跨零度测试。
-- CLI 的 `parseCommand` 只解析阅读器操作。在 `run` 里面更新选择、回显命令，`show` 追加结果。`IntersectionObserver` 为最新书单分批加载，每批 24 项。旧书单可以手动展开，返回书架时会话重放最近 12 次操作。
+- CLI 在首次引导关闭后启动。`terminal.js` 的 `boot` 逐行绘制 108 × 15 的字符画，`letters`、`word` 和 `ink` 控制字形、位置与颜色。Android 字体可能把方块和空格画成不同宽度，`sizeArt` 将同类字符定位到固定列。颜色在 `terminal.css` 的 `:host` 中调整。
+- 点按、快速下滑和键盘输入都经过 `issue`，依次回显命令、显示等待符、追加结果。`parseCommand` 仅解析本地书架操作。`pageOf` 每页取 7 本，筛选后继续用原书库编号。向上翻页也会新增命令，慢拖可浏览历史。点击打开，长按或右键管理。输入 `help` 查看用法，`reboot` 重播开机画面。
+- 阅读返回或封面更新时，`snapshot` / `restore` 最多还原 12 条输出，按书籍 ID 更新详情，回放不会触发打开或管理。切到其他风格再切回来会重新开机。分页、筛选和进度的测试见 `desktop/terminal.test.mjs`。
 
 ### 新增风格的最短路径
 

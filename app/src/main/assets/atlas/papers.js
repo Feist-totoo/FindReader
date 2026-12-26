@@ -11,7 +11,7 @@ export function paperHold(start, event) {
 
 // Each card lives in the 2 x 2 desk, in viewport-relative coordinates.
 // Deck order, placed cards and drawer membership follow stable book ids.
-export function papers({ stage, books, select, label, initial, mode }) {
+export function papers({ stage, books, select, label, mode }) {
   function paper(i) {
     const book = books[i],
       el = document.createElement("section");
@@ -78,6 +78,10 @@ export function papers({ stage, books, select, label, initial, mode }) {
   );
   for (const i of absent) slots.delete(i);
   const clamp = (v, b) => Math.max(-b, Math.min(v, b));
+  // Viewport reads after a transform write can force style recalculation.
+  // Use a single set of dimensions for the entire gesture.
+  let width = innerWidth,
+    height = innerHeight;
   let zoom = saved.zoom || 1.55,
     panX = saved.panX || 0,
     panY = saved.panY || 0;
@@ -100,18 +104,25 @@ export function papers({ stage, books, select, label, initial, mode }) {
     fadeTimer,
     peak,
     restore,
+    returnPose,
     lifted = false,
     hover = false;
   const cards = new Map(),
     id = (i) => books[i].id;
-  let saveTimer;
+  let saveTimer,
+    dirty = false;
+  // A gesture updates the in-memory deck immediately. Don't serialize a long
+  // book list while the user is still flipping through it.
   function save() {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(flush, 120);
+    dirty = true;
+    saveTimer = setTimeout(flush, 720);
   }
   function flush() {
     clearTimeout(saveTimer);
+    if (!dirty && !zoomTimer) return;
     clearTimeout(zoomTimer);
+    zoomTimer = null;
     try {
       localStorage.setItem(
         key,
@@ -126,23 +137,21 @@ export function papers({ stage, books, select, label, initial, mode }) {
           poses: [...slots].map(([i, p]) => [id(i), p]),
         }),
       );
+      if (deck.length) sessionStorage.setItem("last-" + mode, id(deck[0]));
+      dirty = false;
     } catch {}
   }
   function view() {
     const half = zoom / 2;
     panX = clamp(panX, (zoom - 1) / 2);
     panY = clamp(panY, (zoom - 1) / 2);
-    desk.style.transform = `translate(${panX * innerWidth}px,${panY * innerHeight}px) scale(${half})`;
+    desk.style.transform = `translate(${panX * width}px,${panY * height}px) scale(${half})`;
   }
   function pinch(x, y, u, v, ratio) {
     const next = Math.max(1, Math.min(2, zoom * ratio)),
       k = next / zoom;
-    panX =
-      (u - innerWidth / 2) / innerWidth -
-      k * ((x - innerWidth / 2) / innerWidth - panX);
-    panY =
-      (v - innerHeight / 2) / innerHeight -
-      k * ((y - innerHeight / 2) / innerHeight - panY);
+    panX = (u - width / 2) / width - k * ((x - width / 2) / width - panX);
+    panY = (v - height / 2) / height - k * ((y - height / 2) / height - panY);
     zoom = next;
     view();
     meter.textContent = Math.round(zoom * 100) + "%";
@@ -222,33 +231,72 @@ export function papers({ stage, books, select, label, initial, mode }) {
     pilePos.set(i, q);
     return q;
   }
-  function tx({ x, y, a }, scale = 1, lift = 0) {
-    return `translate(-50%,-50%) translate(${x * innerWidth}px,${y * innerHeight - lift}px) rotate(${a}deg) scale(${scale})`;
+  function tx({ x, y, a, s = 1 }, scale = s, lift = 0) {
+    return `translate(-50%,-50%) translate(${x * width}px,${y * height - lift}px) rotate(${a}deg) scale(${scale})`;
+  }
+  // Keep only the near neighbours. A returning card reuses the same DOM and
+  // decoded image, even when the user reverses before it has left the desk.
+  const spares = new Map(),
+    outgoing = new Map(),
+    motions = new Map();
+  function acquire(i) {
+    const el = spares.get(i) || paper(i);
+    spares.delete(i);
+    el.dataset.index = i;
+    return el;
+  }
+  function park(i, el) {
+    stopMotion(el);
+    el.remove();
+    el.inert = false;
+    el.style.opacity = "";
+    el.style.pointerEvents = "";
+    cache(i, el);
+  }
+  function cache(i, el) {
+    spares.set(i, el);
+    if (spares.size > 5) spares.delete(spares.keys().next().value);
+  }
+  // Let the WebView load one incoming cover before it becomes visible.
+  let idle;
+  function warmNext() {
+    idle = undefined;
+    if (cards.size >= deck.length) return;
+    const i = deck.find((index) => !cards.has(index));
+    if (i === undefined || spares.has(i) || !books[i].cover) return;
+    const el = paper(i);
+    cache(i, el);
+    el.querySelector("img")
+      ?.decode?.()
+      .catch(() => {});
   }
   function drawStack() {
     const visible = new Set();
     let pile = 0;
-    for (let k = 0; k < deck.length; k++) {
+    const limit = Math.min(deck.length, 6 + slots.size);
+    for (let k = 0; k < deck.length && visible.size < limit; k++) {
       const i = deck[k];
       if (!slots.has(i) && ++pile > 6) continue;
       visible.add(i);
       let el = cards.get(i);
       if (!el) {
-        el = paper(i);
-        el.dataset.index = i;
+        el = acquire(i);
         cards.set(i, el);
         desk.append(el);
       }
       el.style.transform = tx(pose(i, k));
       el.style.zIndex = deck.length - k;
-      el.classList.toggle("stacked", !!k && !slots.has(i));
+
+      el.classList.toggle("front", k < 6);
     }
     for (const [i, el] of cards) {
       if (visible.has(i)) continue;
-      el.remove();
+      park(i, el);
       cards.delete(i);
       pilePos.delete(i);
     }
+    if (idle === undefined && cards.size < deck.length)
+      idle = globalThis.requestIdleCallback?.(warmNext);
     const first = deck[0];
     label(
       first === undefined
@@ -259,136 +307,231 @@ export function papers({ stage, books, select, label, initial, mode }) {
             : "暂无档案"
         : String(first + 1).padStart(2, "0") + "   /   " + books.length,
     );
-    if (first !== undefined) sessionStorage.setItem("last-" + mode, id(first));
-    lip.textContent = "归档" + (archived.size ? " " + archived.size : "");
+
+    const text = "归档" + (archived.size ? " " + archived.size : "");
+    if (lip.textContent !== text) lip.textContent = text;
     view();
   }
   function under(p) {
-    const el = document.elementFromPoint(p.x, p.y)?.closest(".paper");
+    const el = (p.target || document.elementFromPoint(p.x, p.y))?.closest(
+      ".paper",
+    );
     return el && desk.contains(el) && !el.inert
       ? Number(el.dataset.index)
       : undefined;
   }
-  function tween(el, frames, ms = 430, done) {
-    const a = el.animate(frames, {
-      duration: ms,
-      easing: "cubic-bezier(.18,.7,.28,1)",
-    });
-    if (done) a.onfinish = done;
+  // Record the same sampled path sent to the compositor. On interruption we
+  // can take over at the displayed pose without forcing layout or changing a
+  // card's saved coordinates. A stale finish callback cannot remove its reuse.
+  function stopMotion(el) {
+    const motion = motions.get(el);
+    if (!motion) return;
+    motions.delete(el);
+    const { animation, points, ms } = motion;
+    const at =
+      Math.max(0, Math.min(1, (animation.currentTime || 0) / ms)) *
+      (points.length - 1);
+    const j = Math.floor(at);
+    const pos = mix(
+      points[j],
+      points[Math.min(j + 1, points.length - 1)],
+      at - j,
+    );
+    animation.onfinish = null;
+    animation.cancel();
+    return pos;
   }
-  function land(i, preview) {
-    // Return to the centre of the visible desk without moving its other cards.
+  function mix(p, q, u) {
+    const lerp = (a, b) => a + (b - a) * u;
+    return {
+      x: lerp(p.x, q.x),
+      y: lerp(p.y, q.y),
+      a: lerp(p.a, q.a),
+      s: lerp(p.s ?? 1, q.s ?? 1),
+      o: lerp(p.o ?? 1, q.o ?? 1),
+    };
+  }
+  function animate(el, points, ms, done) {
+    stopMotion(el);
+    const frames = points.map((p) => ({ transform: tx(p), opacity: p.o ?? 1 }));
+    const animation = el.animate(frames, {
+      duration: ms,
+      easing: "linear",
+      fill: "backwards",
+    });
+    motions.set(el, { animation, points, ms });
+    animation.onfinish = () => {
+      if (motions.get(el)?.animation !== animation) return;
+      motions.delete(el);
+      done?.();
+    };
+  }
+  function curve(path) {
+    return Array.from({ length: 19 }, (_, k) => path(k / 18));
+  }
+  function settle(el, from, target, ms = 175) {
+    el.style.transform = tx(target);
+    animate(
+      el,
+      curve((u) => mix(from, target, 1 - (1 - u) ** 3)),
+      ms,
+    );
+  }
+  function startReturn(i, bend) {
+    // A mid-flight reversal starts wherever the departing sheet currently is.
+    const el = outgoing.get(i);
+    if (el) {
+      outgoing.delete(i);
+      restore = el;
+      returnPose = stopMotion(el);
+    } else {
+      restore = acquire(i);
+      desk.append(restore);
+      returnPose = null;
+    }
+    restore.inert = true;
+    restore.style.pointerEvents = "none";
+    restore.style.zIndex = deck.length + 2;
+    restore.classList.add("front");
+
+    return (
+      returnPose || {
+        x: bend * 0.29 - (2 * panX) / zoom,
+        y: (-1.49 - 2 * panY) / zoom,
+        a: bend * 47,
+        s: 0.62,
+        o: 1,
+      }
+    );
+  }
+  function flyOut(i, el, start, vy = 0, dx = 0, cancelled = false) {
+    el.inert = true;
+    el.style.pointerEvents = "none";
+    el.style.zIndex = deck.length + 2;
+    outgoing.set(i, el);
+    el.style.opacity = "0";
+    const turn = (26 + Math.random() * 34) * (Math.random() < 0.5 ? -1 : 1);
+    const drift = clamp(dx * 0.09 + (Math.random() - 0.5) * 0.38, 0.48);
+    const endY = Math.min(start.y - 0.08, -(2 * panY + 1.68) / zoom);
+    const distance = ((start.y - endY) * height * zoom) / 2;
+    const ms = cancelled
+      ? 165
+      : Math.max(
+          155,
+          Math.min(320, distance / (1.35 + Math.max(0, -vy) * 0.3)),
+        );
+    const speed = Math.max(
+      0.38,
+      Math.min(1.6, (-vy * ms) / Math.max(1, distance)),
+    );
+    animate(
+      el,
+      curve((u) => {
+        const t = u * (speed + (1 - speed) * u);
+        return {
+          x: start.x + drift * t + 0.045 * Math.sin(Math.PI * t),
+          y: start.y + (endY - start.y) * t,
+          a: start.a + turn * t,
+          s: (start.s ?? 1) * (1 - 0.46 * t),
+          o: (start.o ?? 1) * Math.min(1, 3 * (1 - t)),
+        };
+      }),
+      ms,
+      () => {
+        outgoing.delete(i);
+        park(i, el);
+      },
+    );
+  }
+  function cancelReturn() {
+    if (!restore) return;
+    const i = Number(restore.dataset.index);
+    if (returnPose) flyOut(i, restore, returnPose, 0, 0, true);
+    else park(i, restore);
+    restore = returnPose = null;
+  }
+  function land(i, velocity = 0) {
     const target = {
       x: (-2 * panX) / zoom,
       y: (-2 * panY) / zoom,
       a: (Math.random() - 0.5) * 13,
     };
-    // Restored sheets form a pile too. Keep the manually placed set bounded
-    // to pages the user deliberately scattered.
     slots.delete(i);
     pilePos.set(i, target);
     const bend = gesture?.bend ?? (Math.random() < 0.5 ? -1 : 1);
-    const from =
-      preview?.style.transform ||
-      tx(
-        { x: target.x + 0.36 * bend, y: target.y - 1.72 / zoom, a: bend * 63 },
-        0.55,
-      );
-    preview?.remove();
-    restore = null;
+    const from = returnPose || startReturn(i, bend);
+    const el = restore;
+    restore = returnPose = null;
+    el.inert = false;
+    el.style.pointerEvents = "";
+    el.style.opacity = "";
+    cards.set(i, el);
     drawStack();
     save();
-    const el = cards.get(i);
-    tween(
+    const distance = Math.max(
+      1,
+      (Math.hypot((from.x - target.x) * width, (from.y - target.y) * height) *
+        zoom) /
+        2,
+    );
+    const ms = Math.max(
+      180,
+      Math.min(320, 162 + distance * 0.275 - velocity * 18),
+    );
+    const speed = Math.max(0.6, Math.min(2.25, (velocity * ms) / distance));
+    animate(
       el,
-      [
-        { transform: from },
-        {
-          transform: tx(
-            {
-              ...target,
-              x: target.x - 0.055 * bend,
-              y: target.y - 0.12,
-              a: target.a - 10 * bend,
-            },
-            1.04,
-          ),
-          offset: 0.65,
-        },
-        {
-          transform: tx({
-            ...target,
-            y: target.y + 0.018,
-            a: target.a + bend * 2,
-          }),
-          offset: 0.89,
-        },
-        { transform: tx(target) },
-      ],
-      485,
+      curve((t) => {
+        const u = 1 - (1 - t) ** 2 * (1 + (2 - speed) * t - 3.15 * t * t);
+        const arc = 16 * t * t * (1 - t) ** 2;
+        const p = mix(from, target, u);
+        p.x -= 0.046 * bend * arc;
+        p.a -= bend * 7 * arc;
+        p.s += 0.048 * arc;
+        p.o = Math.min(1, p.o);
+        return p;
+      }),
+      ms,
     );
   }
-  function step(dir, fromSwipe = false) {
-    if (!dir || (gesture && !fromSwipe)) return;
+  function step(dir, swipe) {
+    if (!dir || (gesture && !swipe)) return;
     closePanel();
     if (dir < 0) {
       if (!history.length) return;
       const i = history.pop();
       deck.unshift(i);
-      land(i, restore);
+      land(i, swipe?.vy || 0);
       return;
     }
     if (!deck.length) return;
     const i = deck[0],
-      el = cards.get(i),
-      start = peak || pose(i);
-    el.getAnimations().forEach((a) => a.cancel());
+      el = cards.get(i);
+    const start = peak || stopMotion(el) || pose(i);
     cards.delete(i);
     slots.delete(i);
     pilePos.delete(i);
     history.push(deck.shift());
+    flyOut(i, el, start, swipe?.vy || 0, swipe?.vx || 0);
     drawStack();
     save();
-    el.inert = true;
-    el.style.pointerEvents = "none";
-    el.style.zIndex = deck.length + 2;
-    const turn = (26 + Math.random() * 43) * (Math.random() < 0.5 ? -1 : 1);
-    const drift = (Math.random() - 0.5) * 0.63;
-    const frames = [];
-    for (let j = 0; j <= 16; j++) {
-      const u = j / 16;
-      frames.push({
-        transform: tx(
-          {
-            x: start.x + drift * u + 0.085 * Math.sin(Math.PI * u),
-            y:
-              start.y -
-              (start.y + (2 * panY + 1.78) / zoom) * u -
-              0.11 * Math.sin(Math.PI * u),
-            a: start.a + turn * u,
-          },
-          1 - 0.55 * u,
-        ),
-        opacity: Math.min(1, 4 * (1 - u)),
-      });
-    }
-    tween(el, frames, 460, () => el.remove());
   }
   function reset() {
-    restore?.remove();
-    restore = undefined;
+    cancelReturn();
+    if (gesture?.kind === "flip" && peak && deck.length) {
+      settle(cards.get(deck[0]), peak, pose(deck[0]));
+    }
     peak = undefined;
-    if (gesture?.kind === "flip" && deck.length)
-      cards.get(deck[0]).style.transform = tx(pose(deck[0]));
-    if (gesture?.el) {
-      const { el, at, z } = gesture;
-      el.style.transform = tx(at);
+    if (gesture?.el && lifted) {
+      const { el, i, z } = gesture;
+      el.style.transform = tx(pose(i));
       el.classList.remove("lifted");
       el.style.zIndex = z;
     }
     lip.classList.remove("drop");
     drawer.classList.remove("drop");
     if (hover) closePanel();
+    if (dirty) save();
     lifted = hover = false;
     gesture = null;
   }
@@ -418,40 +561,19 @@ export function papers({ stage, books, select, label, initial, mode }) {
     drawStack();
     save();
     const el = cards.get(i);
-    tween(
-      el,
-      [
-        { filter: "brightness(1)" },
-        { filter: "brightness(1.17)", boxShadow: "0 0 0 6px #ac634e" },
-        { filter: "brightness(1)" },
-      ],
-      880,
+    el.animate(
+      [{ outline: "4px solid #ac634e" }, { outline: "4px solid transparent" }],
+      { duration: 650 },
     );
   }
   function start(p) {
     const edge =
       !document.documentElement?.classList.contains("quiet") &&
-      (p.x >= innerWidth - 18 ||
-        document.elementFromPoint(p.x, p.y)?.closest(".lip"));
+      (p.x >= width - 18 ||
+        (p.target || document.elementFromPoint(p.x, p.y))?.closest(".lip"));
     const i = edge ? undefined : under(p),
       el = cards.get(i);
-    if (el && el.getAnimations().length) {
-      // Catch an in-flight sheet where it currently appears.
-      const rect = el.getBoundingClientRect(),
-        m = new DOMMatrix(getComputedStyle(el).transform);
-      const at = {
-        x:
-          (((rect.left + rect.right) / 2 / innerWidth - 0.5 - panX) * 2) / zoom,
-        y:
-          (((rect.top + rect.bottom) / 2 / innerHeight - 0.5 - panY) * 2) /
-          zoom,
-        a: (Math.atan2(m.b, m.a) * 180) / Math.PI,
-      };
-      el.getAnimations().forEach((a) => a.cancel());
-      el.style.transform = tx(at);
-      pilePos.delete(i);
-      slots.set(i, at);
-    }
+    clearTimeout(saveTimer);
     gesture = {
       i,
       el,
@@ -467,11 +589,20 @@ export function papers({ stage, books, select, label, initial, mode }) {
   function lift(active = true) {
     if (!gesture?.el) return;
     const { el, at, z } = gesture;
+    if (active) {
+      gesture.at = stopMotion(el) || at;
+      gesture.halfX = (el.offsetWidth * 0.5) / width;
+      gesture.halfY = (el.offsetHeight * 0.5) / height;
+    }
     lifted = active;
     el.style.zIndex = active ? deck.length + 3 : z;
     gesture.kind = active ? "move" : null;
     el.classList.toggle("lifted", active);
-    el.style.transform = tx(at, active ? 1.07 : 1, active ? 16 : 0);
+    el.style.transform = tx(
+      active ? gesture.at : pose(gesture.i),
+      active ? 1.07 : 1,
+      active ? 16 : 0,
+    );
   }
   function drag(dx, dy) {
     if (!gesture) return;
@@ -480,8 +611,8 @@ export function papers({ stage, books, select, label, initial, mode }) {
       if (dx < -16) openIfClosed();
       return;
     }
-    if (!gesture.kind) {
-      // Lock the first deliberate direction until release, including reversals.
+    if (!gesture.kind || gesture.kind === "ignore") {
+      // A small sideways deviation at contact must not swallow a vertical swipe.
       if (!el && zoom > 1 && deck.length) gesture.kind = "pan";
       else if (Math.abs(dy) > Math.abs(dx) * 1.08) gesture.kind = "flip";
       else gesture.kind = "ignore";
@@ -491,10 +622,10 @@ export function papers({ stage, books, select, label, initial, mode }) {
       const x = p.x + dx;
       if (
         !document.documentElement?.classList.contains("quiet") &&
-        x > innerWidth - 32 &&
+        x > width - 32 &&
         drawer.hidden &&
-        p.y + dy > innerHeight * 0.42 &&
-        p.y + dy < innerHeight * 0.58
+        p.y + dy > height * 0.42 &&
+        p.y + dy < height * 0.58
       ) {
         hover = true;
         openPanel();
@@ -507,13 +638,12 @@ export function papers({ stage, books, select, label, initial, mode }) {
         hover = false;
       }
       peak = {
-        x: at.x + (dx * 2) / zoom / innerWidth,
-        y: at.y + (dy * 2) / zoom / innerHeight,
+        x: at.x + (dx * 2) / zoom / width,
+        y: at.y + (dy * 2) / zoom / height,
         a:
           at.a +
           clamp(
-            (dx * (p.y / innerHeight - 0.5) - dy * (p.x / innerWidth - 0.5)) *
-              0.09,
+            (dx * (p.y / height - 0.5) - dy * (p.x / width - 0.5)) * 0.09,
             22,
           ),
       };
@@ -522,45 +652,50 @@ export function papers({ stage, books, select, label, initial, mode }) {
     }
     if (gesture.kind === "pan") {
       gesture.pan = true;
-      panX = px + dx / innerWidth;
-      panY = py + dy / innerHeight;
+      panX = px + dx / width;
+      panY = py + dy / height;
       view();
       return;
     }
     if (!deck.length && !history.length) return;
     const top = deck[0];
     if (dy < 0) {
-      restore?.remove();
-      restore = undefined;
+      if (restore) {
+        cancelReturn();
+        gesture.origin = null;
+      }
       if (top === undefined) return;
-      const pos = pose(top);
+      const el = cards.get(top);
+      gesture.startPose ??= stopMotion(el) || pose(top);
+      const pos = gesture.startPose;
       peak = {
-        x: pos.x + (dx * 0.4) / zoom / innerWidth,
-        y: pos.y + (dy * 2) / zoom / innerHeight,
+        ...pos,
+        x: pos.x + (dx * 0.4) / zoom / width,
+        y: pos.y + (dy * 2) / zoom / height,
         a: pos.a + dy * 0.022,
       };
-      cards.get(top).style.transform = tx(peak);
+      el.style.transform = tx(peak);
     } else {
-      if (top !== undefined) cards.get(top).style.transform = tx(pose(top));
+      if (peak && top !== undefined) {
+        settle(cards.get(top), peak, pose(top));
+        gesture.startPose = null;
+      }
       peak = undefined;
       if (!history.length) return;
       if (!restore) {
         gesture.bend =
-          (0.5 + 0.5 * Math.random()) * (Math.random() < 0.5 ? 1 : -1);
-        restore = paper(history[history.length - 1]);
-        restore.style.zIndex = deck.length + 1;
-        restore.inert = true;
-        desk.append(restore);
+          (0.5 + 0.5 * Math.random()) * (Math.random() < 0.5 ? -1 : 1);
+        gesture.origin = startReturn(history[history.length - 1], gesture.bend);
       }
-      const k = Math.max(0.16, 1 - dy / (innerHeight * 0.42));
-      restore.style.transform = tx(
-        {
-          x: gesture.bend * 0.23 * k - (2 * panX) / zoom,
-          y: (-1.48 * k - 2 * panY) / zoom,
-          a: gesture.bend * 41 * k,
-        },
-        1 - 0.38 * k,
-      );
+      const t = Math.min(1, dy / (height * 0.45));
+      const target = {
+        x: -(2 * panX) / zoom,
+        y: (-0.1 - 2 * panY) / zoom,
+        a: gesture.bend * 4,
+      };
+      returnPose = mix(gesture.origin, target, t * (1.25 - 0.25 * t));
+      restore.style.transform = tx(returnPose);
+      restore.style.opacity = String(returnPose.o);
     }
   }
   function openIfClosed() {
@@ -571,7 +706,7 @@ export function papers({ stage, books, select, label, initial, mode }) {
     const rect = drawer.getBoundingClientRect();
     return (
       !drawer.hidden &&
-      p.x > innerWidth - drawer.offsetWidth &&
+      p.x > width - drawer.offsetWidth &&
       p.y >= rect.top &&
       p.y <= rect.bottom
     );
@@ -608,7 +743,7 @@ export function papers({ stage, books, select, label, initial, mode }) {
         vx = clamp(d.vx, 2.8),
         vy = clamp(d.vy, 2.8);
       const torque = clamp(
-        (vx * (p.y / innerHeight - 0.5) - vy * (p.x / innerWidth - 0.5)) * 44 +
+        (vx * (p.y / height - 0.5) - vy * (p.x / width - 0.5)) * 44 +
           vx * 7 +
           vy * 4,
         58,
@@ -617,12 +752,11 @@ export function papers({ stage, books, select, label, initial, mode }) {
       let final;
       // Integrate decaying linear and angular velocity. Bounce at the desk edges.
       let { x, y, a } = from,
-        ux = (vx * 2) / zoom / innerWidth,
-        uy = (vy * 2) / zoom / innerHeight,
+        ux = (vx * 2) / zoom / width,
+        uy = (vy * 2) / zoom / height,
         spin = torque * 0.006;
       // Keep a grabbable part inside the current viewport at every zoom.
-      const halfX = (el.offsetWidth * 0.5) / innerWidth,
-        halfY = (el.offsetHeight * 0.5) / innerHeight;
+      const { halfX, halfY } = gesture;
       const bx = Math.min(0.93, 1 - halfX * 0.28),
         by = Math.min(0.94, 1 - halfY * 0.37);
       const bound = (v, b, pan, margin) =>
@@ -634,7 +768,9 @@ export function papers({ stage, books, select, label, initial, mode }) {
         const u = k / 32;
         final = { x, y, a };
         frames.push({
-          transform: tx(final, 1 + 0.075 * (1 - u) ** 5, 17 * (1 - u) ** 5),
+          ...final,
+          y: final.y - (17 * (1 - u) ** 5) / height,
+          s: 1 + 0.075 * (1 - u) ** 5,
         });
         x += ux * 16;
         y += uy * 16;
@@ -662,7 +798,7 @@ export function papers({ stage, books, select, label, initial, mode }) {
       deck.unshift(i);
       drawStack();
       save();
-      cards.get(i).animate(frames, { duration: 512, easing: "linear" });
+      animate(cards.get(i), frames, 512);
       return;
     }
     const flip =
@@ -671,17 +807,11 @@ export function papers({ stage, books, select, label, initial, mode }) {
       Math.abs(dy) > Math.abs(dx) &&
       Math.abs(dy) > 14 &&
       Math.abs(dy) + Math.max(0, Math.sign(dy) * d.vy) * 85 >
-        Math.min(74, innerHeight * 0.087);
+        Math.min(74, height * 0.087);
     if (flip) {
       gesture.el = null;
       gesture.kind = null;
-      step(dy < 0 ? 1 : -1, true);
-    } else if (peak && deck.length) {
-      tween(
-        cards.get(deck[0]),
-        [{ transform: tx(peak) }, { transform: tx(pose(deck[0])) }],
-        195,
-      );
+      step(dy < 0 ? 1 : -1, d);
     }
     reset();
   }
@@ -698,7 +828,11 @@ export function papers({ stage, books, select, label, initial, mode }) {
     pinch,
     closePanel,
     back: closePanel,
-    resize: drawStack,
+    resize() {
+      width = innerWidth;
+      height = innerHeight;
+      drawStack();
+    },
     draw() {},
     cancel() {
       reset();
@@ -706,9 +840,10 @@ export function papers({ stage, books, select, label, initial, mode }) {
     },
     tap(p, menu) {
       const edge =
-        gesture?.edge || document.elementFromPoint(p.x, p.y)?.closest(".lip");
+        gesture?.edge ?? document.elementFromPoint(p.x, p.y)?.closest(".lip");
       const i = gesture?.i ?? under(p);
       gesture = null;
+      if (dirty) save();
       if (edge) {
         openIfClosed();
         return;
@@ -723,6 +858,10 @@ export function papers({ stage, books, select, label, initial, mode }) {
     },
     dispose() {
       clearTimeout(fadeTimer);
+      if (idle !== undefined) globalThis.cancelIdleCallback(idle);
+      for (const el of motions.keys()) stopMotion(el);
+      outgoing.clear();
+      spares.clear();
       globalThis.removeEventListener?.("pagehide", flush);
       flush();
       drawer.remove();

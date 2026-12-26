@@ -31,9 +31,16 @@ const node = () => ({
   getAnimations() {
     return [];
   },
-  animate(frames) {
+  animate(frames, opts) {
     this.frames = frames;
-    return {};
+    this.motion = {
+      currentTime: 0,
+      duration: opts.duration,
+      cancel() {
+        this.cancelled = true;
+      },
+    };
+    return this.motion;
   },
   replaceChildren() {
     this.children = [];
@@ -163,4 +170,68 @@ assert.equal(JSON.parse(saved).history.length, 10);
 deck.dispose();
 console.log(
   "Desk placement, inertial rotation, lower card selection, zoom, archive and restore OK",
+);
+
+// Reverse while the top sheet is still leaving. Keep both the DOM node and
+// the in-flight transform. No old finish callback may remove a recalled sheet.
+stage.replaceChildren();
+saved = undefined;
+deck = papers(input);
+const paper = card(),
+  second = card(1);
+swipe(0, -112, false, 0, -1.2);
+const flight = paper.motion,
+  staleFinish = flight.onfinish;
+flight.currentTime = flight.duration / 2;
+deck.start({ x: 200, y: 400 });
+deck.drag(0, 90);
+assert.equal(flight.cancelled, true);
+assert.equal(
+  stage.children[0].children.filter((n) => n.dataset.index === 0).length,
+  1,
+);
+const preview = paper.style.transform;
+deck.release(0, 90, { held: false, vx: 0, vy: 1.1 });
+assert.equal(card(), paper);
+assert.equal(paper.frames[0].transform, preview);
+staleFinish();
+assert.equal(card(), paper);
+assert.equal(card(1), second);
+const landing = paper.motion;
+landing.currentTime = landing.duration / 2;
+hit = 1;
+deck.start({ x: 216, y: 492 });
+deck.drag(0, -31);
+assert.equal(landing.cancelled, true);
+deck.release(0, -31, { held: false, vx: 0, vy: 0 });
+assert.equal(card(), paper);
+assert.equal(card(1), second);
+deck.flush();
+assert.equal(JSON.parse(saved).poses.length, 0);
+assert.deepEqual(JSON.parse(saved).history, []);
+
+// A short pull is cancelled and the original node is still reusable.
+hit = 0;
+swipe(0, -180);
+paper.motion.onfinish();
+assert.ok(!stage.children[0].contains(paper));
+swipe(0, 22);
+assert.equal(card(), second);
+assert.ok(paper.inert);
+deck.step(-1);
+assert.equal(card(), paper);
+for (let n = 0; n < 32; n++) {
+  deck.step(1);
+  deck.step(-1);
+}
+assert.equal(card(), paper);
+assert.equal(card(1), second);
+assert.equal(
+  stage.children[0].children.filter((n) => n.dataset.index === 0).length,
+  1,
+);
+deck.dispose();
+assert.deepEqual(JSON.parse(saved).history, []);
+console.log(
+  "Reversals, short swipes, parked cards and stale animation callbacks OK",
 );

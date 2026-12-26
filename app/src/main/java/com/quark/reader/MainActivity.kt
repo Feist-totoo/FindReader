@@ -318,12 +318,12 @@ class MainActivity : AppCompatActivity() {
             "cli" -> {
                 island.background = GradientDrawable().apply {
                     cornerRadius = 6f.dp(ctx)
-                    setColor(0xF20D1918.toInt())
-                    setStroke(1.dp(ctx), 0xFF314940.toInt())
+                    setColor(0xF21D1E20.toInt())
+                    setStroke(1.dp(ctx), 0xFF3B3B3D.toInt())
                 }
-                siTitle.setTextColor(0xFF80F5BD.toInt())
-                btnTheme.setColorFilter(0xFF80F5BD.toInt())
-                btnAdd.background = GradientDrawable().apply { cornerRadius = 4f.dp(ctx); setColor(0xFF17694F.toInt()) }
+                siTitle.setTextColor(0xFFFFAC81.toInt())
+                btnTheme.setColorFilter(0xFFFFAC81.toInt())
+                btnAdd.background = GradientDrawable().apply { cornerRadius = 4f.dp(ctx); setColor(0xFFA35737.toInt()) }
             }
             "galaxy" -> {
                 island.background = GradientDrawable().apply {
@@ -343,7 +343,11 @@ class MainActivity : AppCompatActivity() {
         btnSearch.setColorFilter(ink)
         btnSearch.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(if (light) 0xA8FFFFFF.toInt() else 0xA8202432.toInt())
+            setColor(when {
+                light -> 0xA8FFFFFF.toInt()
+                theme == "cli" -> 0xFF1D1E20.toInt()
+                else -> 0xA8202432.toInt()
+            })
             setStroke(1.dp(ctx), if (light) 0x30FFFFFF else 0x30BCC8E0)
         }
         shelfRoot.setBackgroundColor(when (theme) {
@@ -351,7 +355,7 @@ class MainActivity : AppCompatActivity() {
             "minimal" -> 0xFFF4F5F7.toInt()
             "gallery" -> 0xFF100B06.toInt()
             "galaxy" -> 0xFF03050C.toInt()
-            "cli" -> 0xFF080F10.toInt()
+            "cli" -> 0xFF131416.toInt()
             else -> 0xFFA0D2FB.toInt()
         })
         androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {

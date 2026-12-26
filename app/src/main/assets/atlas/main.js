@@ -64,7 +64,13 @@ const lessons = {
   ],
   cli: [
     "CLI",
-    ["终端书架", "点书名执行阅读命令，长按管理。向上滑动加载后续书目。", "tap"],
+    [
+      "终端书架",
+      pc
+        ? "滚轮向下或按 ↓ 追加下一页，按 ↑ 追加上一页。点击阅读，右键管理。"
+        : "在最新书单上快速下滑到下一页，上滑到上一页。点击阅读，长按管理。",
+      "tap",
+    ],
     [
       "命令行",
       "输入书名筛选，输入编号打开。输入 ls 返回全部书目，help 查看命令。",
@@ -107,6 +113,7 @@ function dismiss() {
   tour.hidden = true;
   document.activeElement?.blur();
   localStorage.setItem("tour-" + mode, "1");
+  scene?.startBoot?.();
 }
 $("#skip").onclick = dismiss;
 $("#advance").onclick = () =>
@@ -137,6 +144,13 @@ function mount(style, list) {
   const switched = style !== mode;
   cancel();
   points.clear();
+  const resume =
+    !switched &&
+    scene?.snapshot &&
+    books.length === list.length &&
+    list.every((book, i) => book.id === books[i].id)
+      ? scene.snapshot()
+      : null;
   scene?.dispose?.();
   scene = null;
   stage.replaceChildren();
@@ -145,6 +159,7 @@ function mount(style, list) {
   document.body.className = mode;
   stage.title = "";
   const input = {
+    resume,
     stage,
     books,
     select,
@@ -182,6 +197,7 @@ function mount(style, list) {
     tour.hidden = true;
     if (!localStorage.getItem("tour-" + mode)) guide();
   }
+  if (tour.hidden) scene.startBoot?.();
 }
 let raf = null;
 function requestDraw() {
@@ -217,6 +233,7 @@ stage.onpointerdown = (e) => {
   }
   down = point(e);
   down.timeStamp = e.timeStamp;
+  if (scene.lift) down.target = e.target;
   pointer = e.pointerId;
   down.last = point(e);
   down.vx = down.vy = 0;
@@ -347,7 +364,7 @@ caption.onclick = () => {
 addEventListener("resize", () => scene?.resize());
 addEventListener("keydown", (e) => {
   if (
-    e.target.matches("input,textarea,select") ||
+    e.composedPath()[0].matches?.("input,textarea,select") ||
     document.querySelector("dialog[open]") ||
     !scene
   )
@@ -356,7 +373,7 @@ addEventListener("keydown", (e) => {
     if (!scene.back?.()) hideControls(false);
     return;
   }
-  if (e.key === "Enter" && e.target.closest("button")) return;
+  if (e.key === "Enter" && e.composedPath()[0].closest?.("button")) return;
   if (!tour.hidden) {
     if (e.key === "Escape") dismiss();
     else if (e.key === "Enter") {

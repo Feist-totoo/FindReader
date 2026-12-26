@@ -207,3 +207,52 @@ dialog::backdrop {
   object-fit: cover;
   border-radius: 4px;
 }
+
+body.cli header {
+  background: #1d1e20;
+  border-radius: 10px;
+  border-color: #3b3b3d;
+  padding-right: 62px;
+}
+body.cli header .active,
+body.cli #add {
+  background: #ffac81;
+  color: #241a14;
+  border-radius: 6px;
+}
+body.cli #quiet {
+  top: 24px;
+  right: 35px;
+}
+body.cli .terminal {
+  top: 80px;
+}
+.quiet body.cli .terminal {
+  top: 0;
+}
+@media (max-width: 900px) {
+  body.cli header strong,
+  body.cli #count,
+  body.cli header img {
+    display: none;
+  }
+  body.cli header nav {
+    position: static;
+    transform: none;
+    margin-right: auto;
+  }
+}
+@media (max-width: 740px) {
+  body.cli #quiet {
+    top: 16px;
+    right: 14px;
+    width: 38px;
+    height: 38px;
+  }
+  body.cli header {
+    padding-right: 48px;
+  }
+  body.cli .terminal {
+    top: 66px;
+  }
+}

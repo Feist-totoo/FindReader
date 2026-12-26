@@ -4,15 +4,15 @@
 
 想做自己的书架？[Fork 仓库](https://github.com/Feist-totoo/FindReader/fork)，从[书架与阅读器 DIY 指南](docs/DIY.md)开始。用编程助手修改时，可以让它先读 [AGENTS.md](AGENTS.md)。
 
-[![最新版本](https://img.shields.io/github/v/release/Feist-totoo/FindReader?color=14786e&label=Release)](https://github.com/Feist-totoo/FindReader/releases/latest)　[Android APK](https://github.com/Feist-totoo/FindReader/releases/download/v1.5.0/FindReader-v1.5.0.apk) · [Windows x64 独立 EXE](https://github.com/Feist-totoo/FindReader/releases/download/v1.5.0/FindReader-v1.5.0-Windows-x64.exe) · [Windows x64 便携 ZIP](https://github.com/Feist-totoo/FindReader/releases/download/v1.5.0/FindReader-v1.5.0-Windows-x64.zip) · [更新说明](https://github.com/Feist-totoo/FindReader/releases/tag/v1.5.0)
+[![最新版本](https://img.shields.io/github/v/release/Feist-totoo/FindReader?color=14786e&label=Release)](https://github.com/Feist-totoo/FindReader/releases/latest)　[Android APK](https://github.com/Feist-totoo/FindReader/releases/download/v1.5.2/FindReader-v1.5.2.apk) · [Windows x64 独立 EXE](https://github.com/Feist-totoo/FindReader/releases/download/v1.5.2/FindReader-v1.5.2-Windows-x64.exe) · [Windows x64 便携 ZIP](https://github.com/Feist-totoo/FindReader/releases/download/v1.5.2/FindReader-v1.5.2-Windows-x64.zip) · [更新说明](https://github.com/Feist-totoo/FindReader/releases/tag/v1.5.2)
 
 ![觅览阅读器](art/FindReader-v1.4.0.jpg)
 
 [六座书阁](docs/1.3.2-六座书阁.md) · [导入说明与实测](docs/IMPORT.md)
 
-## 安装 v1.5.0
+## 安装 v1.5.2
 
-- **Android 7.0 及以上**　APK 使用 Release 构建，沿用此前 GitHub 版本的签名与包名 `com.quark.reader`，版本代码为 11。已安装同签名旧版的用户可直接覆盖安装。
+- **Android 7.0 及以上**　APK 使用 Release 构建，沿用此前 GitHub 版本的签名与包名 `com.quark.reader`，版本代码为 13。已安装同签名旧版的用户可直接覆盖安装。
 - **Windows x64**　直接运行独立 EXE，或完整解压 ZIP 后启动 `FindReader/FindReader.exe`。两种形式均已包含运行环境，未做 Windows 代码签名。按 Ctrl+O 导入，Ctrl+F 搜索，Page Up 和 Page Down 翻页。
 - 两端书库和阅读进度各自保存。Windows 版主打本地阅读，联网书源和章节下载由 Android 版提供。
 
@@ -24,7 +24,7 @@
 
 | 风格 | 试一试 |
 | --- | --- |
-| **CLI** | 操作向下追加命令和结果。输入书名筛选，`open 3` 阅读第 3 本，`info 3` 管理封面，`help` 查看命令。 |
+| **CLI** | 字符开机后每页显示 7 本。手机在最新书单上快速下滑、电脑按 ↓ 追加下一页。上滑或按 ↑ 追加上一页，慢拖回看历史。输入书名筛选，`open 3` 阅读第 3 本，`info 3` 管理封面，`help` 查看命令。 |
 | **书阁** | 上下滑动穿过破碎、重组的书架，点架号直达长安、佛罗伦萨、伊斯法罕、京都、亚历山大或雅典。 |
 | **简约** | 长按抬起后自由散放，轻点露出的卡片阅读。上划丢出顶层，下划依次取回。拖空白处平移，双指缩放，右侧抽屉可归档。 |
 | **收藏馆** | 在独立展柜间每次转身 90°，点书或说明牌阅读，自选封面陈列在展柜旁的立牌上。 |
