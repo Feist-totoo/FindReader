@@ -112,6 +112,120 @@ test("EPUB follows spine order, metadata and nested relative paths", async () =>
   assert.equal(result.chapters[0].title, "乙");
   assert.equal(result.chapters[1].title, "甲");
 });
+test("EPUB keeps image order, local-only SVG images, standalone pages and legacy text positions", async () => {
+  const w = setup(),
+    enc = (s) => new TextEncoder().encode(s);
+  w.Blob = Blob;
+  const png = new Uint8Array(
+    Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64",
+    ),
+  );
+  const files = {
+    "META-INF/container.xml": enc(
+      '<container><rootfile full-path="OPS/book.opf"/></container>',
+    ),
+    "OPS/book.opf": enc(
+      '<package><manifest><item id="i" href="p%20a.png" media-type="image/png"/><item id="b" href="sub/b.xhtml"/><item id="c" href="sub/c.xhtml"/></manifest><spine><itemref idref="i"/><itemref idref="b"/><itemref idref="c"/></spine></package>',
+    ),
+    "OPS/sub/b.xhtml": enc(
+      '<p>之前</p><img src="../p%20a.png"/><p>之后</p><img src="invalid"/><img src="https://example.org/no.png"/><span data-epub-picture="0">外部标记</span>',
+    ),
+    "OPS/sub/c.xhtml": enc(
+      '<body><svg><image xlink:href="../p%20a.png"/></svg><img src="../p%20a.png"/></body>',
+    ),
+    "OPS/p a.png": png,
+  };
+  const { book, chapters } = await w.ReaderImport.epub(
+    "绘本.epub",
+    w.fflate.zipSync(files),
+  );
+  assert.equal(chapters.length, 3);
+  assert.ok(chapters[0].gallery && chapters[2].gallery);
+  assert.equal(chapters[1].pictures.length, 1);
+  assert.equal(chapters[2].pictures.length, 2);
+  assert.match(chapters[1].content, /之前.*data-epub-picture="0".*之后/);
+  assert.doesNotMatch(chapters[1].content, /example.org|<img/);
+  assert.equal(chapters[1].pictures[0].width, 1);
+  assert.equal(chapters[1].pictures[0].blob.type, "image/png");
+  const oldUrl = chapters[0].url;
+  await w.ReaderStore.importBook(
+    {
+      id: book.id,
+      kind: "local",
+      chapters: [{ url: oldUrl }],
+      progress: { url: oldUrl, index: 3 },
+    },
+    [{ url: oldUrl, content: "之前之后" }],
+  );
+  await w.ReaderStore.importBook(book, chapters);
+  const record = await w.ReaderStore.get(book.id);
+  assert.equal(record.progress.url, chapters[1].url);
+  assert.equal(record.chapters.length, 3);
+  const cached = await w.ReaderStore.cached(book.id, chapters[2].url);
+  assert.equal(cached.pictures[0].blob.size, png.length);
+  await w.ReaderStore.remove(book.id);
+  assert.equal(await w.ReaderStore.cached(book.id, chapters[2].url), undefined);
+  delete files["OPS/sub/b.xhtml"];
+  const pure = await w.ReaderImport.epub("漫画.epub", w.fflate.zipSync(files));
+  assert.ok(pure.chapters.every((c) => c.gallery));
+  assert.equal(pure.chapters.length, 2);
+});
+test("EPUB navigation groups split documents without hiding unlisted pages or moving reading anchors", async () => {
+  const w = setup(),
+    enc = (s) => new TextEncoder().encode(s);
+  const files = {
+    "META-INF/container.xml": enc(
+      '<container><rootfile full-path="O/p.opf"/></container>',
+    ),
+    "O/p.opf": enc(
+      '<package><manifest><item id="n" href="N/t.ncx" media-type="application/x-dtbncx+xml"/><item id="v" href="nav.xhtml" properties="nav"/><item id="a" href="a.xhtml"/><item id="x" href="x.xhtml"/><item id="b" href="b.xhtml"/></manifest><spine toc="n"><itemref idref="a"/><itemref idref="x"/><itemref idref="b"/></spine></package>',
+    ),
+    "O/N/t.ncx": enc(
+      '<ncx><navMap><navPoint><navLabel><text>初章</text></navLabel><content src="../a.xhtml"/><navPoint><navLabel><text>23</text></navLabel><content src="../b.xhtml#top"/></navPoint></navPoint></navMap><pageList><navPoint><navLabel><text>错页</text></navLabel><content src="../x.xhtml"/></navPoint></pageList></ncx>',
+    ),
+    "O/a.xhtml": enc(
+      "<html><head><title>文件名</title></head><body><p>第一句。</p></body></html>",
+    ),
+    "O/x.xhtml": enc("<p>继续。</p>"),
+    "O/b.xhtml": enc('<p id="top">又一句。</p>'),
+  };
+  const read = () => w.ReaderImport.epub("nav.epub", w.fflate.zipSync(files));
+  const { book, chapters } = await read();
+  assert.deepEqual(
+    Array.from(book.chapters, (c) => c.title),
+    ["初章", "23"],
+  );
+  assert.equal(book.spine.length, 3);
+  assert.ok(chapters[1].continuation);
+  assert.match(chapters[0].content, /第一句/);
+  assert.equal(chapters[1].tocUrl, chapters[0].url);
+  const legacy = {
+    id: book.id,
+    kind: "local",
+    illustrated: true,
+    chapters: book.spine,
+    progress: { url: book.spine[1].url, index: 3 },
+  };
+  await w.ReaderStore.importBook(legacy, chapters);
+  await w.ReaderStore.saveBookmark(legacy.id, {
+    anchor: legacy.progress,
+    note: "原注",
+  });
+  await w.ReaderStore.importBook(book, chapters);
+  const updated = await w.ReaderStore.get(book.id);
+  assert.equal(updated.chapters.length, 2);
+  assert.equal(updated.bookmarks[0].anchor.url, legacy.progress.url);
+  assert.equal(updated.progress.index, 3);
+  files["O/nav.xhtml"] = enc(
+    '<html xmlns:epub="http://www.idpf.org/2007/ops"><nav epub:type="page-list"><a href="x.xhtml">页码</a></nav><nav epub:type="toc"><a href="a.xhtml">卷一</a><a href="b.xhtml">卷二</a></nav></html>',
+  );
+  assert.deepEqual(
+    Array.from((await read()).book.chapters, (c) => c.title),
+    ["卷一", "卷二"],
+  );
+});
 test("import selection limits reject >9 files and mixed ZIP; ZIP includes nested TXT", async () => {
   const w = setup();
   await assert.rejects(

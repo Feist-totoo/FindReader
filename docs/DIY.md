@@ -68,6 +68,20 @@ git switch -c feature/tea-shelf
 | 室内陈设 | `chamber.js`、`interiors.js`、`joinery.js`、`scenery.js` | 墙面、梁柱、书架构件和局部装饰。先改具体厅室，避免改变所有地点的相机。 |
 | 穿梭动效 | `fracture.js`、`voyage.js`、`lens.js`、`rooms.js` | 破碎、穿行、相机与落位。在动画中途、结束帧及中断后复查焦点。 |
 
+### 快速翻阅
+
+| 场景 | 操作 | 修改位置 |
+| --- | --- | --- |
+| 书阁 | 从左边缘拉出怀表，拨表盘或上下滑动书名，按下停住。向左划到目标书架，书名亮起后可点开。 | `quick-dial.js` 和 `quick-dial.css` 处理拨动与惯性。`watch-motion.js` 统一控制停顿、开裂、表盘居中和融合，`time-tunnel.js` 绘制刻度环、碎片与光尘。 |
+| 简约 | 左下上键收走顶层书卡，下键按相反顺序吐回，松手停止。 | `papers.js` 的 `paperFeeder` 管长按和屏幕，`feedSheet` 处理进出纸动画。两键与手划共享 `history`，归档的卡片不参与。 |
+| 收藏馆 | 点「广场」看展览列表，再点书名转到单独的展柜。 | `museum-quick.js` 只创建可见区域和附近的行，`rooms.js` 中的 `focus` 完成转身。 |
+| 星空 | 从左侧拉出望远镜，上下选书，点镜心定位。 | `sky.js` 在选书时暂停相机，点镜心后用 `levelTween` 转向，停顿 260 毫秒再放大。 |
+| CLI | `ls` 填页码，`open` 填全局书号，`find` 输入关键词。数字删空后再退格一次可退出键盘。 | `terminal.js` 的 `setPad` 和 `padKey` 处理数字，`terminal-quick.css` 控制布局。 |
+
+Windows 也可以点击左侧入口，滚轮或方向键逐本切换，Page Up / Page Down 跨十本，Home / End 到达首尾，回车确认。返回键或 Esc 收起浮层。测试时分别检查空书库、单本、跨架、连续正反操作、切换风格与重新打开。预览过程中保持书籍 ID 和阅读进度不变。
+
+书阁的普通穿越由 `flightMs` 控制，连续操作只更新 `rooms.js` 中的待到达目标，保持每段 3.2 秒的基准时长。怀表展开的 1.58 秒内，旧书架沿 `track` 的前段解构。选书时，指针改变的是隧道的速度和偏转，不能把书籍下标当成播放进度。确认后表盘移到镜头中心，光点接入书廊，沿原轨迹落位。改动后运行 `desktop/watch-motion.test.mjs`，再用手机竖屏和桌面宽屏检查暂停、快速连拨与返回。
+
 ### 封面和手势
 
 - Android 由 `MainActivity.showActions` 打开系统选图器，`ShelfCover.change` 在后台解码，再原子替换 `covers/<id>.img`。`AtlasShelf.update` 只把本次书目里的封面映射给 WebView。Windows 在 `desktop.js` 将缩小后的 JPEG 存入 IndexedDB 的 `customCover` 字段，原有 `cover` 仍保留。不要持久化临时 Blob 地址。

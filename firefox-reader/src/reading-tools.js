@@ -51,7 +51,7 @@ globalThis.ReaderTools = (() => {
         (c) =>
           !key ||
           (number != null
-            ? c.ordinal === number
+            ? c.ordinal === number || c.title.trim().normalize("NFKC") === key
             : (c.title + " " + (c.volume || ""))
                 .normalize("NFKC")
                 .toLocaleLowerCase()

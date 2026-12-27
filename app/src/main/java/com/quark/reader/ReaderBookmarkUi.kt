@@ -27,12 +27,16 @@ class ReaderBookmarkUi(
         if(text==null) { toast("本章尚未加载完成"); return }
         val start=offset.coerceIn(0,text.length)
         edit(ReaderBookmark(chapter=ci,url=if(h.meta.kind=="online") OnlineBooks.get(ctx,h.meta.id)?.chapters?.getOrNull(ci)?.url.orEmpty() else "",
-            offset=start,title=h.chapters.getOrNull(ci)?.title.orEmpty(),quote=(quote ?: text.substring(start).substringBefore('\n').take(160)).take(2000)))
+            offset=start,title=h.chapters.getOrNull(ci)?.title.orEmpty(),quote=(quote ?: text.substring(start).substringBefore('\n').take(160)).take(2000).takeUnless { it == "\uFFFC" }.orEmpty()))
     }
     fun pick(ci: Int, offset: Int) {
         val h=handle() ?: return
         val raw=if(h.meta.kind=="online") OnlineBooks.cached(ctx,h.meta.id,ci) else h.chapterText(ci)
         if(raw.isNullOrBlank()) { toast("本章尚未加载完成"); return }
+        if (h.chapters.getOrNull(ci)?.pictures?.isNotEmpty() == true) {
+            val position = if (raw.getOrNull(offset) == '\uFFFC') offset else offset - 1
+            if (raw.getOrNull(position) == '\uFFFC') { add(ci,position,""); return }
+        }
         val range=ReadingTools.excerptRange(raw,offset)
         val start=range.first; val end=range.last+1
         val text=TextView(ctx).apply { this.text=raw.substring(start,end); textSize=17f; setTextIsSelectable(true); setPadding(20.dp(ctx),16.dp(ctx),20.dp(ctx),16.dp(ctx)) }

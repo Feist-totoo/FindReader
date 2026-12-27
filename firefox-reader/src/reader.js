@@ -36,8 +36,8 @@
     loadedFont;
   const article = $("article"),
     reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const elements = () =>
-    Array.from(article.querySelectorAll("p,h2,h3,h4,li,pre"));
+  const anchorSelector = "p,h2,h3,h4,li,pre,img.epub-image";
+  const elements = () => Array.from(article.querySelectorAll(anchorSelector));
   const paged = () => prefs.mode !== "scroll";
   const stride = () => $("reading-window").clientWidth + 40;
   function activeSection() {
@@ -86,15 +86,28 @@
   function anchor() {
     const list = elements(),
       bounds = $("reading-window").getBoundingClientRect();
-    const el = list.find((e) => {
+    let el = list.find((e) => {
       const r = e.getBoundingClientRect();
       return paged()
         ? r.right > bounds.left + 5 && r.left < bounds.right
         : r.bottom > 8;
     });
+    if (el && !el.matches("img")) {
+      const image = Array.from(el.querySelectorAll("img.epub-image")).find(
+        (img) => {
+          const r = img.getBoundingClientRect();
+          return paged()
+            ? r.left >= bounds.left - 1 &&
+                r.left < bounds.right &&
+                r.top < bounds.top + 12
+            : r.top <= 12 && r.bottom > 8;
+        },
+      );
+      if (image) el = image;
+    }
     const section = el?.closest(".chapter") || activeSection();
     const candidates = section
-      ? Array.from(section.querySelectorAll("p,h2,h3,h4,li,pre"))
+      ? Array.from(section.querySelectorAll(anchorSelector))
       : [];
     const rect = el?.getBoundingClientRect();
     return {
@@ -117,8 +130,8 @@
       Array.from(article.children).find((s) => s.dataset.url === a.url) ||
       article.firstElementChild;
     if (!section) return;
-    const el =
-      section.querySelectorAll("p,h2,h3,h4,li,pre")[a.index] || section;
+    const target = section.querySelectorAll(anchorSelector)[a.index];
+    const el = target && !target.hidden ? target : section;
     const textRect = Number.isInteger(a.charOffset)
       ? characterRect(el, a.charOffset)
       : null;
@@ -168,7 +181,8 @@
       : Math.min(1, scrollY / Math.max(1, available));
     const section = activeSection(),
       chapters = book?.chapters || data.chapters || [],
-      ci = chapters.findIndex((c) => c.url === section?.dataset.url);
+      activeUrl = section?.dataset.tocUrl || section?.dataset.url,
+      ci = chapters.findIndex((c) => c.url === activeUrl);
     const sr = section?.getBoundingClientRect();
     const within = paged()
       ? ratio
@@ -192,11 +206,11 @@
       $("chapter-progress").value = Math.round(fraction * 1000);
     $("prev-chapter").disabled = ci === 0;
     $("next-chapter").disabled =
-      ci >= 0 && ci === chapters.length - 1 && !nextLink();
+      ci >= 0 && ci === chapters.length - 1 && (book?.spine || !nextLink());
     document
       .querySelectorAll("#toc-list button")
       .forEach((b) =>
-        b.setAttribute("aria-current", b.dataset.url === section?.dataset.url),
+        b.setAttribute("aria-current", b.dataset.url === activeUrl),
       );
   }
 
@@ -293,6 +307,7 @@
         b.setAttribute("aria-pressed", b.dataset.mode === prefs.mode),
       );
     requestAnimationFrame(() => {
+      ReaderPictures.size($("reading-window"), paged());
       if (a) restore(a);
       else showPage();
     });
@@ -330,6 +345,7 @@
   function append(next) {
     if (seen.has(next.url)) throw Error("已到末尾：下一页链接指向已读页面");
     if (
+      book?.kind !== "local" &&
       pages.some(
         (p) =>
           ReaderContinuation.fingerprint(p.content) ===
@@ -340,13 +356,22 @@
     const section = document.createElement("section");
     section.className = "chapter";
     section.dataset.url = next.url;
+    if (next.tocUrl) section.dataset.tocUrl = next.tocUrl;
     const title = document.createElement("h2");
     title.className = "chapter-title";
     title.textContent =
       pages.length && pages.at(-1)?.next?.kind === "page"
         ? next.title + " · 续页"
         : next.title;
-    if (!pages.length) {
+    const illustrated = book?.kind === "local" && next.pictures?.length;
+    const gallery = illustrated && next.gallery;
+    if (gallery) section.classList.add("epub-gallery");
+    if (illustrated) section.dataset.title = next.title;
+    if (
+      !pages.length &&
+      !gallery &&
+      (!book?.spine || next.url === book.firstUrl)
+    ) {
       const heading = document.createElement("div");
       heading.className = "book-heading";
       heading.textContent =
@@ -370,7 +395,32 @@
       if (first?.nodeType === Node.TEXT_NODE)
         first.textContent = first.textContent.replace(/^[\s\u3000]+/, "");
     });
-    section.append(title, content);
+    if (illustrated && !next.continuation) {
+      const heading = content.querySelector("h1,h2,h3");
+      if (
+        heading?.textContent.trim() === next.title &&
+        !heading.querySelector("[data-epub-picture]")
+      )
+        heading.remove();
+    }
+    // Keep the title slot in the anchor sequence for older bookmarks.
+    if (!gallery) {
+      if (
+        next.continuation ||
+        (next.tocUrl &&
+          !illustrated &&
+          content.querySelector("h1,h2,h3")?.textContent.trim() === next.title)
+      ) {
+        title.hidden = true;
+        title.textContent = "";
+      }
+      section.append(title);
+    }
+    if (illustrated) {
+      ReaderPictures.mount(content, next);
+      ReaderPictures.size($("reading-window"), paged());
+    }
+    section.append(content);
     article.append(section);
     seen.add(next.url);
     pages.push(next);
@@ -386,7 +436,7 @@
     if (book?.kind !== "local") return null;
     const chapters = book
       ? book.catalog || book.kind === "local"
-        ? book.chapters
+        ? book.spine || book.chapters
         : []
       : data?.chapters || [];
     return ReaderContinuation.fromCatalog(chapters, last, last.chapterUrl);
@@ -474,6 +524,7 @@
       append(loaded);
       while (pages.length > 12 && pages[0].url !== before.url) {
         pages.shift();
+        ReaderPictures.release(article.firstElementChild);
         article.firstElementChild.remove();
       }
       restore(before);
@@ -490,7 +541,17 @@
     }
   }
   function maybeNext() {
-    if (!ready || busy || failed || !prefs.autoNext || document.hidden) return;
+    if (!ready || busy || failed || document.hidden) return;
+    if (!prefs.autoNext) {
+      const tail = pages.at(-1);
+      const next = nextLink();
+      if (
+        !book?.spine ||
+        !next ||
+        book.spine.find((c) => c.url === next.url)?.tocUrl !== tail?.tocUrl
+      )
+        return;
+    }
     const last = pages.at(-1);
     if (!nextLink() && discovered.has(last?.url)) return;
     if (
@@ -552,7 +613,7 @@
   function currentChapterURL() {
     const section = activeSection();
     const loaded = pages.find((p) => p.url === section?.dataset.url);
-    return loaded?.chapterUrl || loaded?.url || data?.url;
+    return loaded?.tocUrl || loaded?.chapterUrl || loaded?.url || data?.url;
   }
   function buildToc(centre = false) {
     const chapters = book?.chapters?.length
@@ -593,6 +654,21 @@
   function turn(forward) {
     if (prefs.mode === "rtl") forward = !forward;
     if (paged()) {
+      if (
+        !forward &&
+        page === 0 &&
+        book?.kind === "local" &&
+        book.illustrated
+      ) {
+        const parts = book.spine || book.chapters;
+        const index = parts.findIndex((c) => c.url === pages[0]?.url);
+        if (index > 0) {
+          const url = parts[index - 1].url;
+          sessionStorage.setItem("epubPrevious", url);
+          openChapter(url).catch(ReaderClient.error);
+          return;
+        }
+      }
       if (forward && page >= pageCount() - 1) {
         nextChapter().then(() => {
           if (page < pageCount() - 1) page++;
@@ -710,7 +786,7 @@
         : pages;
   async function chapterStep(delta) {
     const chapters = chapterList(),
-      i = chapters.findIndex((c) => c.url === activeSection()?.dataset.url),
+      i = chapters.findIndex((c) => c.url === currentChapterURL()),
       next = chapters[i + delta];
     if (next) {
       menu(false);
@@ -1137,7 +1213,22 @@
       }
     }
   });
+  article.addEventListener("keydown", (e) => {
+    if (e.target.matches("img.epub-image") && ["Enter", " "].includes(e.key)) {
+      e.preventDefault();
+      ReaderPictures.open(e.target);
+    }
+  });
   $("top").addEventListener("click", (e) => {
+    if (e.target.matches("img.epub-image")) {
+      e.preventDefault();
+      if (Date.now() >= suppressTap) {
+        if (ReaderPictures.hit(e.target, e.clientX, e.clientY))
+          ReaderPictures.open(e.target);
+        else menu();
+      }
+      return;
+    }
     if (
       Date.now() < suppressTap ||
       e.target.closest("button,a,input") ||
@@ -1163,7 +1254,8 @@
     menu();
   });
   addEventListener("keydown", (e) => {
-    if (e.target.matches("input,textarea,select")) return;
+    if (e.target.matches("input,textarea,select") || e.target.closest("dialog"))
+      return;
     if (e.key === "Escape") {
       menu(false);
       $("find-bar").hidden = true;
@@ -1198,7 +1290,7 @@
         .querySelectorAll("mark")
         .forEach((m) => m.replaceWith(m.textContent));
       article.normalize();
-      const chapters = chapterList(),
+      const chapters = book?.spine || chapterList(),
         start = chapters.findIndex(
           (c) => c.url === activeSection()?.dataset.url,
         ),
@@ -1319,10 +1411,11 @@
     { passive: true },
   );
   addEventListener("resize", () => apply());
-  addEventListener("pagehide", () => {
+  addEventListener("pagehide", (event) => {
     save().catch(() => {});
     clearInterval(autoTimer);
     clearInterval(clockTimer);
+    if (!event.persisted) ReaderPictures.release(article);
     wakeLock?.release();
   });
   document.querySelector(".brand").onclick = async (event) => {
@@ -1380,7 +1473,15 @@
     append(data);
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
-        restore(saved);
+        if (
+          book?.illustrated &&
+          params.get("chapter") &&
+          sessionStorage.getItem("epubPrevious") === data.url
+        ) {
+          sessionStorage.removeItem("epubPrevious");
+          page = pageCount() - 1;
+          showPage();
+        } else restore(saved);
         ready = true;
         progress();
         keepAwake();

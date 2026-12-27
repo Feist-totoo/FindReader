@@ -89,6 +89,15 @@ class Prefs private constructor(ctx: Context, private val bookId: String? = null
     fun removeBookmark(id: String, markId: String) = synchronized(stateLock) {
         check(sp.edit().putString("marks:$id", JSONArray(bookmarks(id).filterNot { it.id == markId }.map { it.toJson() }).toString()).commit()) { "书签删除失败" }
     }
+    internal fun replaceEpub(list: List<Books.Meta>, id: String, progress: JSONObject?,
+                             move: (ReaderBookmark) -> ReaderBookmark) = synchronized(stateLock) {
+        val editor = sp.edit().putString("bookList", JSONArray(list.map { it.toJSON() }).toString())
+        if (progress != null) editor.putString("prog_$id", progress.toString())
+        val marks = bookmarks(id)
+        if (marks.isNotEmpty()) editor.putString("marks:$id", JSONArray(marks.map { move(it).toJson() }).toString())
+        check(editor.commit()) { "保存 EPUB 目录失败" }
+    }
+
     fun clearBookData(id: String) = synchronized(stateLock) {
         val editor = sp.edit().remove("prog_$id").remove("marks:$id")
         sp.all.keys.filter { it.startsWith("layout:$id:") }.forEach { editor.remove(it) }

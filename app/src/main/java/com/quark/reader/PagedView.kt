@@ -85,6 +85,13 @@ class PagedView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = n
             onBookmarkPick?.invoke(curChapter,formattedChapter?.toRawOffset(formatted) ?: 0)
         }
         override fun onSingleTapUp(e: MotionEvent): Boolean {
+            val pg = pages.getOrNull(curPage)
+            val l = layout
+            if (pg != null && l != null) {
+                val y = e.y - 8.dp(context) + l.getLineTop(pg[0])
+                if (y >= l.getLineTop(pg[0]) && y < l.getLineTop(pg[1]) &&
+                    IllustrationSpan.openAt(l, e.x - style.marginXPx, y)) return true
+            }
             val w = width
             if (tapSideEnabled && e.x < w * 0.32f) {
                 // 点击左侧：在“从左往右”模式下是上一页(false)，在“从右往左”模式下是下一页(true)
@@ -188,25 +195,32 @@ class PagedView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = n
         val contentW = (width - st.marginXPx * 2).coerceAtLeast(120)
 
         val rawBody = h.chapterText(ci)
+        val chapter = h.chapters[ci]
+        val gallery = chapter.isGallery(rawBody)
         val hasBody = h.meta.kind != "online" || OnlineBooks.cached(context, h.meta.id, ci) != null
         val hlRange = if (ci == highlightChapter) highlightRange else null
         val formatted = ChapterTextFormatter.format(
             rawBody = rawBody,
-            chapterTitle = h.chapters[ci].title,
+            chapterTitle = chapter.displayHeading,
             bookTitle = h.title,
             bookAuthor = h.author,
             bookName = h.meta.name,
-            includeHeaderInText = true,
+            includeHeaderInText = !gallery,
             withMeta = withMeta,
             theme = st.theme,
             fontSizePx = st.fontSizePx,
             paraSp = st.paraSp,
-            highlightRawRange = hlRange
+            highlightRawRange = hlRange,
+            illustrated = chapter.pictures.isNotEmpty(),
+            structuredEpub = h.meta.epubDigest.isNotEmpty()
         )
         formattedChapter = formatted
 
+        val extra = if (gallery) 0f else st.fontSizePx * (st.lineSp - 1f)
+        IllustrationSpan.attach(this, h, ci, formatted, contentW,
+            (height - 46.dp(context) - kotlin.math.ceil(extra).toInt() - 2).coerceAtLeast(1), gallery)
         val builtLayout = StaticLayout.Builder.obtain(formatted.text, 0, formatted.text.length, paint, contentW)
-            .setLineSpacing(st.fontSizePx * (st.lineSp - 1f), 1f)
+            .setLineSpacing(extra, 1f)
             .setAlignment(Layout.Alignment.ALIGN_NORMAL)
             .setIncludePad(false)
             .build()

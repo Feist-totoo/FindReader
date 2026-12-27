@@ -124,7 +124,9 @@ object ChapterTextFormatter {
         theme: ThemeSpec,
         fontSizePx: Float,
         paraSp: Float,
-        highlightRawRange: IntRange? = null
+        highlightRawRange: IntRange? = null,
+        illustrated: Boolean = false,
+        structuredEpub: Boolean = false
     ): FormattedChapter {
         val ssb = SpannableStringBuilder()
         val mapList = ArrayList<Int>(rawBody.length + 256)
@@ -169,13 +171,20 @@ object ChapterTextFormatter {
             val line = lines[lineIdx]
             val lineRawStart = rawCursor
             val trimmed = line.trim()
-            val isSubHeading = Books.isSubHeadingLine(trimmed) &&
+            val isSubHeading = !structuredEpub && Books.isSubHeadingLine(trimmed) &&
                 (lineIdx > 0 || !trimmed.equals(chapterTitle.trim(), ignoreCase = true))
-            val isDuplicateMainTitle = lineIdx == 0 && trimmed.equals(chapterTitle.trim(), ignoreCase = true)
+            val isDuplicateMainTitle = (!structuredEpub || lines.size == 1) && lineIdx == 0 && trimmed.equals(chapterTitle.trim(), ignoreCase = true)
 
             if (!isDuplicateMainTitle && trimmed.isNotEmpty()) {
                 val paraStart = ssb.length
-                if (isSubHeading) {
+                if (illustrated && trimmed == "\uFFFC") {
+                    ssb.append('\uFFFC')
+                    mapList.add(lineRawStart)
+                    if (lineIdx < lines.lastIndex && lineRawStart + line.length + 1 < rawBody.length) {
+                        ssb.append('\n')
+                        mapList.add(lineRawStart + line.length)
+                    }
+                } else if (isSubHeading) {
                     // 章内二级标题或未切分的章节标题：不加段首缩进，直接加粗加大并设标题色
                     for (i in line.indices) {
                         ssb.append(line[i])

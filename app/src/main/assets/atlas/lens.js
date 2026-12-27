@@ -15,6 +15,7 @@ export function lens(renderer) {
     stepUV: { value: new T.Vector2() },
     t: { value: 0 },
     speed: { value: 0 },
+    still: { value: 0 },
     hand: { value: 1 },
     ratio: { value: 1 },
   };
@@ -39,7 +40,7 @@ export function lens(renderer) {
     depthTest: false,
     depthWrite: false,
     uniforms,
-    fragmentShader: `varying vec2 v;uniform sampler2D colour,lights;uniform float t,speed,hand,ratio;uniform vec2 stepUV;
+    fragmentShader: `varying vec2 v;uniform sampler2D colour,lights;uniform float t,speed,hand,ratio,still;uniform vec2 stepUV;
  void main(){
     vec2 d=v-.5;
     float r=length(d);
@@ -69,6 +70,20 @@ export function lens(renderer) {
     // Roll off the sustained amber light so carvings are visible through the gate.
     vec3 hi=max(vec3(0.),c-.58);
     c-=align*(hi-hi/(1.+hi*2.35));
+    if(still>0.){
+      // A short cold wave bleaches the room. Its radius and all other
+      // movement hold together before the fracture propagates.
+      vec2 q=p/min(1.,ratio);
+      float ring=length(q);
+      float front=.046+still*.325;
+      float edge=exp(-abs(ring-front)*103.);
+      float sweep=exp(-abs(ring-front)*14.);
+      float gray=dot(c,vec3(.2126,.7152,.0722));
+      vec3 frozen=mix(c,gray*vec3(.63,.85,1.13),.85);
+      frozen*=1.-.55*smoothstep(.21,.86,ring);
+      frozen+=vec3(.33,.59,.87)*(.15*sweep+.38*edge);
+      c=mix(c,frozen,still);
+    }
     gl_FragColor=vec4(c,1.);
     #include <colorspace_fragment>
  }`,
@@ -78,7 +93,7 @@ export function lens(renderer) {
   post.add(quad);
   const size = new T.Vector2();
   return {
-    render(scene, eye, t, speed, hand, scratch = null) {
+    render(scene, eye, t, speed, hand, scratch = null, still = 0) {
       if (scratch) size.set(32, 32);
       else renderer.getDrawingBufferSize(size);
       const scale = Math.min(1, Math.sqrt(1240000 / (size.x * size.y)));
@@ -91,6 +106,7 @@ export function lens(renderer) {
         uniforms.ratio.value = w / h;
       }
       uniforms.t.value = t;
+      uniforms.still.value = still;
       uniforms.hand.value = hand;
       uniforms.speed.value =
         speed + 0.45 * ramp(0.085, 0.16, t) * (1 - ramp(0.16, 0.253, t));

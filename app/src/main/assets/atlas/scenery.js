@@ -1,4 +1,5 @@
 import * as T from "./three.js";
+import { timeTunnel } from "./time-tunnel.js";
 import { voyage, ramp } from "./voyage.js";
 import { chamber } from "./chamber.js";
 import { worlds } from "./worlds.js";
@@ -116,13 +117,16 @@ vec3 horizon(vec2 q,float loc){
   background.renderOrder = -30;
   background.frustumCulled = false;
   scene.add(background);
+  const tunnel = timeTunnel(scene, fog);
   return {
     arts,
     frieze,
     resize(camera) {
       shader.uniforms.aspect.value = camera.aspect;
     },
-    travel(a, b, t, travel, hand, bank) {
+    travel(a, b, t, travel, hand, bank, watch = null) {
+      tunnel.update(watch, shader.uniforms.aspect.value);
+      background.visible = watch?.veil !== 1;
       shader.uniforms.phase.value = t;
       shader.uniforms.locationId.value = (t < 0.5 ? a : b) % worlds.length;
       shader.uniforms.bank.value = bank;
@@ -130,9 +134,10 @@ vec3 horizon(vec2 q,float loc){
       if (t < 0.221)
         hall(a % worlds.length).place(travel, ramp(0.037, 0.221, t));
       if (t > 0.53) hall(b % worlds.length).place(travel - 54, 0);
-      fly(t, travel, hand);
+      fly(t, travel, hand, watch?.bridge ?? 1);
     },
     dispose() {
+      tunnel.dispose();
       books.dispose();
       arts.dispose();
       frieze.dispose();

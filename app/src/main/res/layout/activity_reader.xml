@@ -181,6 +181,7 @@
     <!-- 目录抽屉 -->
     <View
         android:id="@+id/drawerMask"
+        android:elevation="15dp"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="#6B000000"
@@ -188,6 +189,8 @@
 
     <LinearLayout
         android:id="@+id/drawer"
+        android:elevation="16dp"
+        android:clickable="true"
         android:layout_width="300dp"
         android:layout_height="match_parent"
         android:orientation="vertical"

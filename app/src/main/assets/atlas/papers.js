@@ -107,6 +107,11 @@ export function papers({ stage, books, select, label, mode }) {
     returnPose,
     lifted = false,
     hover = false;
+  const feeder = paperFeeder(stage, (dir) => {
+    if (gesture) return false;
+    step(dir, { feed: true });
+    return true;
+  });
   const cards = new Map(),
     id = (i) => books[i].id;
   let saveTimer,
@@ -148,6 +153,7 @@ export function papers({ stage, books, select, label, mode }) {
     desk.style.transform = `translate(${panX * width}px,${panY * height}px) scale(${half})`;
   }
   function pinch(x, y, u, v, ratio) {
+    feeder.stop();
     const next = Math.max(1, Math.min(2, zoom * ratio)),
       k = next / zoom;
     panX = (u - width / 2) / width - k * ((x - width / 2) / width - panX);
@@ -168,6 +174,7 @@ export function papers({ stage, books, select, label, mode }) {
     return was;
   }
   function openPanel(focus) {
+    feeder.stop();
     drawer.hidden = false;
     lip.classList.add("open");
     drawer.innerHTML =
@@ -298,6 +305,7 @@ export function papers({ stage, books, select, label, mode }) {
     if (idle === undefined && cards.size < deck.length)
       idle = globalThis.requestIdleCallback?.(warmNext);
     const first = deck[0];
+    feeder.update(books[first], history.length);
     label(
       first === undefined
         ? history.length
@@ -349,11 +357,19 @@ export function papers({ stage, books, select, label, mode }) {
       a: lerp(p.a, q.a),
       s: lerp(p.s ?? 1, q.s ?? 1),
       o: lerp(p.o ?? 1, q.o ?? 1),
+      crop:
+        p.crop == null && q.crop == null
+          ? undefined
+          : lerp(p.crop ?? -0.2, q.crop ?? -0.2),
     };
   }
   function animate(el, points, ms, done) {
     stopMotion(el);
-    const frames = points.map((p) => ({ transform: tx(p), opacity: p.o ?? 1 }));
+    const frames = points.map((p) => {
+      const frame = { transform: tx(p), opacity: p.o ?? 1 };
+      if (p.crop != null) frame.clipPath = `inset(${p.crop * 100}% -36px -36px)`;
+      return frame;
+    });
     const animation = el.animate(frames, {
       duration: ms,
       easing: "linear",
@@ -404,14 +420,43 @@ export function papers({ stage, books, select, label, mode }) {
       }
     );
   }
-  function flyOut(i, el, start, vy = 0, dx = 0, cancelled = false) {
+  // In desk coordinates the roller stays fixed even with a panned or zoomed
+  // desk. Align first, then progressively clip the sheet at the slot edge.
+  function feedSheet(el, pose, returning, done) {
+    const opening = feeder.opening;
+    const slot = feeder.slot(el);
+    const scale = Math.min(1, (slot.width * 2) / zoom / slot.pageWidth);
+    const h = (slot.pageHeight * scale) / height;
+    const mouth = {
+      x: (-2 * panX) / zoom,
+      y: (2 * (slot.y / height - 0.5 - panY)) / zoom,
+      a: 0,
+      s: scale,
+    };
+    const lead = { ...mouth, y: mouth.y + 0.63 * h, crop: -0.13 };
+    const tail = { ...mouth, y: mouth.y - 0.7 * h, crop: 1.2, o: 0 };
+    const points = curve((u) => {
+      if (u <= 0.5) return mix(pose, lead, 1 - (1 - 2 * u) ** 2);
+      const v = 2 * u - 1;
+      return { ...mix(lead, tail, v), o: Math.min(1, (1 - v) * 6) };
+    });
+    if (returning) points.reverse();
+    if (opening && returning) points.unshift(...Array(9).fill(points[0]));
+    animate(el, points, (points.length - 1) * 10, done);
+  }
+  function flyOut(i, el, start, { vy = 0, vx = 0, cancelled, feed } = {}) {
     el.inert = true;
     el.style.pointerEvents = "none";
     el.style.zIndex = deck.length + 2;
     outgoing.set(i, el);
     el.style.opacity = "0";
+    const finish = () => {
+      outgoing.delete(i);
+      park(i, el);
+    };
+    if (feed) return feedSheet(el, start, false, finish);
     const turn = (26 + Math.random() * 34) * (Math.random() < 0.5 ? -1 : 1);
-    const drift = clamp(dx * 0.09 + (Math.random() - 0.5) * 0.38, 0.48);
+    const drift = clamp(vx * 0.09 + (Math.random() - 0.5) * 0.38, 0.48);
     const endY = Math.min(start.y - 0.08, -(2 * panY + 1.68) / zoom);
     const distance = ((start.y - endY) * height * zoom) / 2;
     const ms = cancelled
@@ -437,20 +482,17 @@ export function papers({ stage, books, select, label, mode }) {
         };
       }),
       ms,
-      () => {
-        outgoing.delete(i);
-        park(i, el);
-      },
+      finish,
     );
   }
   function cancelReturn() {
     if (!restore) return;
     const i = Number(restore.dataset.index);
-    if (returnPose) flyOut(i, restore, returnPose, 0, 0, true);
+    if (returnPose) flyOut(i, restore, returnPose, { cancelled: true });
     else park(i, restore);
     restore = returnPose = null;
   }
-  function land(i, velocity = 0) {
+  function land(i, velocity = 0, feed = false) {
     const target = {
       x: (-2 * panX) / zoom,
       y: (-2 * panY) / zoom,
@@ -460,6 +502,7 @@ export function papers({ stage, books, select, label, mode }) {
     pilePos.set(i, target);
     const bend = gesture?.bend ?? (Math.random() < 0.5 ? -1 : 1);
     const from = returnPose || startReturn(i, bend);
+    const interrupted = !!returnPose;
     const el = restore;
     restore = returnPose = null;
     el.inert = false;
@@ -468,6 +511,10 @@ export function papers({ stage, books, select, label, mode }) {
     cards.set(i, el);
     drawStack();
     save();
+    if (feed) {
+      if (interrupted) return settle(el, from, target);
+      return feedSheet(el, target, true);
+    }
     const distance = Math.max(
       1,
       (Math.hypot((from.x - target.x) * width, (from.y - target.y) * height) *
@@ -495,13 +542,14 @@ export function papers({ stage, books, select, label, mode }) {
     );
   }
   function step(dir, swipe) {
+    if (!swipe?.feed) feeder.stop();
     if (!dir || (gesture && !swipe)) return;
     closePanel();
     if (dir < 0) {
       if (!history.length) return;
       const i = history.pop();
       deck.unshift(i);
-      land(i, swipe?.vy || 0);
+      land(i, swipe?.vy || 0, swipe?.feed);
       return;
     }
     if (!deck.length) return;
@@ -512,11 +560,12 @@ export function papers({ stage, books, select, label, mode }) {
     slots.delete(i);
     pilePos.delete(i);
     history.push(deck.shift());
-    flyOut(i, el, start, swipe?.vy || 0, swipe?.vx || 0);
+    flyOut(i, el, start, swipe);
     drawStack();
     save();
   }
   function reset() {
+    feeder.stop();
     cancelReturn();
     if (gesture?.kind === "flip" && peak && deck.length) {
       settle(cards.get(deck[0]), peak, pose(deck[0]));
@@ -567,6 +616,7 @@ export function papers({ stage, books, select, label, mode }) {
     );
   }
   function start(p) {
+    feeder.stop();
     const edge =
       !document.documentElement?.classList.contains("quiet") &&
       (p.x >= width - 18 ||
@@ -816,9 +866,13 @@ export function papers({ stage, books, select, label, mode }) {
     reset();
   }
   drawStack();
-  globalThis.addEventListener?.("pagehide", flush);
+  function pause() {
+    feeder.stop();
+    flush();
+  }
+  globalThis.addEventListener?.("pagehide", pause);
   return {
-    flush,
+    flush: pause,
     start,
     lift,
     drag,
@@ -827,8 +881,9 @@ export function papers({ stage, books, select, label, mode }) {
     focus,
     pinch,
     closePanel,
-    back: closePanel,
+    back: () => feeder.stop() || closePanel(),
     resize() {
+      feeder.stop();
       width = innerWidth;
       height = innerHeight;
       drawStack();
@@ -852,19 +907,129 @@ export function papers({ stage, books, select, label, mode }) {
       if (i !== undefined) select(i, menu);
     },
     enter() {
+      feeder.stop();
       if (deck.length) select(deck[0]);
       else if (history.length) step(-1);
       else openPanel();
     },
     dispose() {
+      feeder.dispose();
       clearTimeout(fadeTimer);
       if (idle !== undefined) globalThis.cancelIdleCallback(idle);
       for (const el of motions.keys()) stopMotion(el);
       outgoing.clear();
       spares.clear();
-      globalThis.removeEventListener?.("pagehide", flush);
+      globalThis.removeEventListener?.("pagehide", pause);
       flush();
       drawer.remove();
+    },
+  };
+}
+
+// The rocker owns its pointer and timer. It only requests ordinary deck
+// steps, so manual swipes and the two feed directions share a single history.
+function paperFeeder(stage, step) {
+  const printer = document.createElement("div"),
+    rocker = document.createElement("div");
+  printer.className = globalThis.NativeShelf
+    ? "paper-printer"
+    : "paper-printer desktop";
+  printer.innerHTML =
+    '<i></i><output aria-live="off"></output><span></span><div class="paper-slot"></div>';
+  const screen = printer.querySelector("output");
+  rocker.className = "paper-rocker";
+  rocker.setAttribute("role", "group");
+  rocker.setAttribute("aria-label", "快速翻阅");
+  let active, pointer, timer, slot;
+  function stop() {
+    if (!active) return false;
+    clearTimeout(timer);
+    active.classList.remove("pressed");
+    active = pointer = slot = null;
+    printer.classList.remove("feeding");
+    return true;
+  }
+  function control(dir, label) {
+    const key = document.createElement("button");
+    key.title = label;
+    key.setAttribute("aria-label", label);
+    key.innerHTML =
+      '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 7-6 7 6m-14 6 7-6 7 6"/></svg>';
+    rocker.append(key);
+    function advance(delay = 195) {
+      if (active !== key || key.ariaDisabled === "true") return;
+      if (!step(dir)) return stop();
+      if (key.ariaDisabled !== "true") timer = setTimeout(advance, delay);
+    }
+    function start(id) {
+      if (active || key.ariaDisabled === "true") return;
+      active = key;
+      pointer = id;
+      printer.classList.add("feeding");
+      key.classList.add("pressed");
+      advance(340);
+    }
+    key.onpointerdown = (event) => {
+      if (event.button !== 0 || !event.isPrimary || active) return;
+      event.preventDefault();
+      key.setPointerCapture(event.pointerId);
+      start(event.pointerId);
+    };
+    key.onpointerup = key.onpointercancel = key.onlostpointercapture = (e) => {
+      if (e.pointerId === pointer) stop();
+    };
+    key.onkeydown = (e) => {
+      if (e.key !== " " && e.key !== "Enter") return;
+      e.preventDefault();
+      if (!e.repeat) start(e.key);
+    };
+    key.onkeyup = (e) => {
+      if (active === key && pointer === e.key) stop();
+    };
+    key.onblur = () => {
+      if (active === key && typeof pointer === "string") stop();
+    };
+    key.onclick = (e) => {
+      if (!active && !e.detail && !e.pointerType) {
+        start();
+        stop();
+      }
+    };
+    return key;
+  }
+  const up = control(1, "按住连续收纸"),
+    down = control(-1, "按住连续吐回");
+  rocker.oncontextmenu = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  stage.append(printer, rocker);
+  globalThis.addEventListener?.("blur", stop);
+  return {
+    stop,
+    get opening() {
+      return !slot;
+    },
+    slot(el) {
+      // Measure once per press, never during the repeating steps.
+      return (slot ??= {
+        y: printer.offsetTop + printer.offsetHeight - 10,
+        width: printer.offsetWidth * 0.7,
+        pageWidth: el.offsetWidth,
+        pageHeight: el.offsetHeight,
+      });
+    },
+    update(book, count) {
+      rocker.hidden = !book && !count;
+      up.ariaDisabled = String(!book);
+      down.ariaDisabled = String(!count);
+      screen.textContent = book?.title || "已全部收起";
+    },
+    dispose() {
+      stop();
+      globalThis.removeEventListener?.("blur", stop);
+      printer.remove();
+      rocker.remove();
     },
   };
 }

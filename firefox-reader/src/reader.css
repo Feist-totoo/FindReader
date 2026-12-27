@@ -712,7 +712,8 @@ dialog::backdrop {
   color: var(--fgSub);
 }
 #toc-list {
-  padding-bottom: 0;
+  padding-bottom: 20px;
+  scroll-padding-bottom: 20px;
   overscroll-behavior: contain;
   overflow-anchor: none;
 }
@@ -887,4 +888,111 @@ article .chapter-title {
 
 article .chapter-title {
   padding-bottom: 6px;
+}
+
+/* Local book figures occupy one indivisible box in the column flow. */
+article .epub-image {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: auto;
+  max-height: var(--picture-height);
+  object-fit: contain;
+  object-position: center;
+  break-inside: avoid;
+  margin: 0 auto;
+  text-indent: 0;
+  cursor: zoom-in;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+article .epub-image:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+body:not([data-mode="scroll"]) .epub-image.landscape {
+  max-height: calc(0.62 * var(--picture-height));
+}
+body:not([data-mode="scroll"]) .epub-gallery .epub-image {
+  height: var(--picture-height);
+}
+body[data-mode="scroll"] .epub-image {
+  max-height: calc(2 * var(--picture-height));
+}
+body[data-mode="scroll"] .epub-gallery .epub-image {
+  max-height: var(--picture-height);
+}
+body:has(.picture-viewer[open]) {
+  overflow: hidden;
+}
+dialog.picture-viewer {
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-height: none;
+  max-width: none;
+  padding: 0;
+  border-radius: 0;
+  background: #0a0b0d;
+  overflow: hidden;
+  color: white;
+  touch-action: none;
+  user-select: none;
+  overscroll-behavior: none;
+}
+.picture-viewer[open] {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+.picture-viewer img {
+  max-width: none;
+  max-height: none;
+  flex: none;
+  pointer-events: none;
+}
+.picture-viewer.magnified {
+  cursor: grab;
+}
+.picture-viewer.magnified:active {
+  cursor: grabbing;
+}
+.picture-tools {
+  position: absolute;
+  display: flex;
+  bottom: calc(18px + env(safe-area-inset-bottom));
+  padding: 3px 7px;
+  border-radius: 28px;
+  background: rgb(25 27 31 / 86%);
+  border: 1px solid #ffffff24;
+  box-shadow: 0 3px 18px #0006;
+}
+.picture-tools button {
+  min-width: 46px;
+  height: 44px;
+  background: transparent;
+  border: 0;
+  color: white;
+  font: 24px system-ui;
+  border-radius: 22px;
+  cursor: pointer;
+}
+.picture-tools button:nth-child(2) {
+  min-width: 72px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.picture-tools button:hover {
+  background: #ffffff1c;
+}
+
+article img.epub-image.epub-note {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  margin: 0 0.08em;
+  vertical-align: -0.12em;
+}
+article .chapter-title[hidden] {
+  display: none;
 }

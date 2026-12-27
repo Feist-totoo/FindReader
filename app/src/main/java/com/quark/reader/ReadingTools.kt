@@ -36,7 +36,7 @@ object ReadingTools {
         val key = Normalizer.normalize(query.trim(), Normalizer.Form.NFKC).lowercase(Locale.ROOT)
         val numeric = key.isNotEmpty() && key.all { it in '0'..'9' }
         val ordinal = key.toIntOrNull()
-        val rows = titles.indices.filter { key.isEmpty() || if (numeric) it + 1 == ordinal else
+        val rows = titles.indices.filter { key.isEmpty() || if (numeric) it + 1 == ordinal || titles[it].trim() == key else
             Normalizer.normalize(titles[it], Normalizer.Form.NFKC).lowercase(Locale.ROOT).contains(key) }
         return if (reversed) rows.reversed() else rows
     }

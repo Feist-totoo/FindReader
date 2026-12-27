@@ -37,6 +37,11 @@ const lessons = {
   antique: [
     "书阁",
     ["穿过书阁", "上下或左右滑动换架。点下方架号，直接选架。", "fly"],
+    [
+      "时空怀表",
+      "从左侧拉出怀表，上下拨动选书，按住停下。向左划，穿越至选中的书。",
+      "fly",
+    ],
     ["取一本书", "轻点书封阅读，长按管理。", "tap"],
   ],
   minimal: [
@@ -52,6 +57,11 @@ const lessons = {
       "fly",
     ],
     [
+      "快速翻阅",
+      "按住左下方的上键，打印机连续收走顶层卡。按住下键按原序吐回，松手即停。",
+      "tap",
+    ],
+    [
       "归档",
       "从右缘向左拉开抽屉。把纸张拖入抽屉归档，点抽屉内的箭头取回。",
       "drag",
@@ -60,6 +70,7 @@ const lessons = {
   gallery: [
     "收藏馆",
     ["环视展厅", "左右拖动转身，每次转过 90°。", "turn"],
+    ["展览列表", "点底部「广场」，按书名直接前往展柜。", "tap"],
     ["走近古籍", "点展品或铭牌阅读，长按查看详情。", "tap"],
   ],
   cli: [
@@ -73,7 +84,7 @@ const lessons = {
     ],
     [
       "命令行",
-      "输入书名筛选，输入编号打开。输入 ls 返回全部书目，help 查看命令。",
+      "点 ls 输入页码，点 open 输入书号。用 find 搜书，退格删空后再按一次返回。",
       "drag",
     ],
   ],
@@ -85,10 +96,16 @@ const lessons = {
       "turn",
     ],
     ["进入星座", "点星座看星名。灰点为空，十字星已点亮。", "star"],
+    [
+      "天文望远镜",
+      "从左侧拉出望远镜，上下滑动选书。点镜心转向目标，稍停后自动放大。",
+      "star",
+    ],
     ["抵达星辰", "点十字星展开介绍，点气泡阅读。点下方返回。", "fly"],
   ],
 };
 function guide(n = 1) {
+  scene?.closePanel?.();
   slide = n;
   const steps = lessons[mode],
     [title, body, gesture] = steps[n];
@@ -207,7 +224,11 @@ function requestDraw() {
 function tick(t) {
   raf = null;
   requestDraw();
-  if (raf !== null && t - frame >= (mode === "galaxy" ? 0 : 1000 / 50)) {
+  if (
+    raf !== null &&
+    t - frame >=
+      (mode === "antique" ? 1000 / 65 : mode === "galaxy" ? 0 : 1000 / 50)
+  ) {
     frame = t;
     scene.draw(t);
   }

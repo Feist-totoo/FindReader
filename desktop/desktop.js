@@ -55,7 +55,7 @@ function switchTo(key) {
       count: b.chapters.length,
       ci: Math.max(
         0,
-        b.chapters.findIndex((c) => c.url === b.progress?.url),
+        b.chapters.findIndex((c) => c.url === (b.spine?.find(part=>part.url===b.progress?.url)?.tocUrl || b.progress?.url)),
       ),
       ratio: b.progress?.ratio || 0,
       added: b.added,

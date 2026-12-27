@@ -545,12 +545,12 @@ export function voyage(scene, spines) {
     batch.mesh.frustumCulled = false;
     root.add(batch.mesh);
   }
-  return (t, travel, hand) => {
+  return (t, travel, hand, bridge = 1) => {
     cracks(t, travel, hand);
-    root.visible = t > 0.054 && t < 0.81;
+    root.visible = bridge > 0 && t > 0.054 && t < 0.81;
     if (!root.visible) return;
     root.position.z = travel;
-    const emerge = ramp(0.054, 0.21, t);
+    const emerge = ramp(0.054, 0.21, t) * bridge;
     const dusk = ramp(0.36, 0.61, t);
     glow.opacity = 0.87 * emerge;
     cold.opacity = glow.opacity;

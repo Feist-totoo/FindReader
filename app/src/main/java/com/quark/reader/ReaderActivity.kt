@@ -113,13 +113,13 @@ class ReaderActivity : AppCompatActivity() {
     private val autoTick = object : Runnable {
         override fun run() {
             if (!autoOn || autoPaused) return
-            if (prefs.pageMode == "scroll") scrollReader.autoScrollStep(16, autoSpeed)
+            if (hasWindowFocus() && !drawerOpen && prefs.pageMode == "scroll") scrollReader.autoScrollStep(16, autoSpeed)
             mainHandler.postDelayed(this, 16)
         }
     }
     private val autoPaged = object : Runnable {
         override fun run() {
-            if (autoOn && !autoPaused && prefs.pageMode != "scroll") pagedReader.turn(true)
+            if (autoOn && !autoPaused && hasWindowFocus() && !drawerOpen && prefs.pageMode != "scroll") pagedReader.turn(true)
             if (autoOn) mainHandler.postDelayed(this, (5200 / autoSpeed).toLong())
         }
     }
@@ -278,11 +278,11 @@ class ReaderActivity : AppCompatActivity() {
         findViewById<LinearLayout>(R.id.btnSettings).setOnClickListener { setSettingsPanel(!settingsOpen) }
         findViewById<TextView>(R.id.btnPrevChap).setOnClickListener {
             val base = if (prefs.pageMode == "scroll") scrollReader.visibleChapter() else curCi
-            gotoChapter(base - 1, atEnd = false)
+            handle?.let { gotoChapter(it.adjacent(base, -1)) }
         }
         findViewById<TextView>(R.id.btnNextChap).setOnClickListener {
             val base = if (prefs.pageMode == "scroll") scrollReader.visibleChapter() else curCi
-            gotoChapter(base + 1, atEnd = false)
+            handle?.let { gotoChapter(it.adjacent(base, 1)) }
         }
         drawerMask.setOnClickListener { setDrawer(false) }
         findViewById<LinearLayout>(R.id.sortPill).setOnClickListener {
@@ -650,6 +650,7 @@ class ReaderActivity : AppCompatActivity() {
     }
 
     private fun setDrawer(open: Boolean) {
+        if (open) setMenu(false)
         drawerOpen = open
         drawerMask.visibility = if (open) View.VISIBLE else View.GONE
         drawer.visibility = if (open) View.VISIBLE else View.GONE
@@ -1332,18 +1333,19 @@ class ReaderActivity : AppCompatActivity() {
     /* ---------------- 目录适配器 ---------------- */
     inner class ChapterAdapter(private val h: Books.Handle, private val onClick: (Int) -> Unit) :
         RecyclerView.Adapter<ChapterAdapter.VH>() {
-        private var order = (0 until h.chapters.size).toMutableList()
-        private val titles=h.chapters.map { it.title }
+        private val entries = h.catalogue
+        private var order = entries.toMutableList()
+        private val titles = entries.map { h.chapters[it].title }
         private var query=""
         fun reverse(desc: Boolean) {
-            order = ReadingTools.catalogue(titles,query,desc).toMutableList()
+            order = ReadingTools.catalogue(titles,query,desc).map { entries[it] }.toMutableList()
             findViewById<TextView>(R.id.catalogCount).text="${order.size} / ${titles.size}"
             notifyDataSetChanged()
         }
         fun filter(value: String) { query=value; reverse(drawerDesc); chapterList.scrollToPosition(0) }
         fun highlight(ci: Int) { curCi = ci; notifyDataSetChanged() }
         fun scrollToCurrent() {
-            val idx = order.indexOf(curCi)
+            val idx = order.indexOf(entries.getOrNull(h.meta.catalogueIndex(curCi)) ?: curCi)
             if (idx >= 0) (chapterList.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(idx, chapterList.height / 3)
         }
         inner class VH(v: View) : RecyclerView.ViewHolder(v) { val tv: TextView = v.findViewById(R.id.chapterName); val cached: TextView=v.findViewById(R.id.chapterCache) }
@@ -1354,8 +1356,9 @@ class ReaderActivity : AppCompatActivity() {
             val ci = order[pos]
             val t = ThemeSpec.of(prefs.night, prefs.theme)
             vh.tv.text = h.chapters[ci].title
-            vh.tv.setTextColor(if (ci == curCi) t.accent else t.fg)
-            vh.tv.paint.isFakeBoldText = ci == curCi
+            val current = ci == entries.getOrNull(h.meta.catalogueIndex(curCi))
+            vh.tv.setTextColor(if (current) t.accent else t.fg)
+            vh.tv.paint.isFakeBoldText = current
             vh.cached.text=if(h.meta.kind!="online" || OnlineBooks.isCached(this@ReaderActivity,h.meta.id,ci)) "已缓存" else ""
             vh.cached.setTextColor(t.fgSub)
             vh.itemView.setOnClickListener { onClick(ci) }

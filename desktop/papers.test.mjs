@@ -23,6 +23,8 @@ const node = () => ({
   dataset: {},
   classList: { add() {}, remove() {}, toggle() {} },
   setAttribute() {},
+  setPointerCapture() {},
+  offsetTop: 70,
   remove() {
     if (this.parent)
       this.parent.children = this.parent.children.filter((x) => x !== this);
@@ -52,7 +54,8 @@ const node = () => ({
   set innerHTML(v) {
     this.children = v.startsWith("<button") ? [node(), node()] : [];
   },
-  querySelector() {
+  querySelector(sel) {
+    if (sel === "output") return (this.screen ??= node());
     return node();
   },
   contains(el) {
@@ -230,6 +233,36 @@ assert.equal(
   stage.children[0].children.filter((n) => n.dataset.index === 0).length,
   1,
 );
+// A feeder reversal must use the same stack and invalidate any pending
+// animation completion for the sheet now coming back through the rollers.
+const printer = stage.children.find((n) =>
+  n.className.startsWith("paper-printer"),
+);
+const [up, down] = stage.children.find(
+  (n) => n.className === "paper-rocker",
+).children;
+const pointer = {
+  pointerId: 3,
+  button: 0,
+  isPrimary: true,
+  preventDefault() {},
+};
+assert.equal(printer.screen.textContent, books[0].title);
+up.onpointerdown(pointer);
+assert.equal(card(), second);
+assert.equal(printer.screen.textContent, books[1].title);
+assert.equal(deck.back(), true);
+up.onpointerup(pointer);
+down.onpointerdown(pointer);
+down.onpointercancel(pointer);
+assert.equal(card(), paper);
+assert.equal(printer.screen.textContent, books[0].title);
+assert.equal(down.ariaDisabled, "true");
+up.onkeydown({ key: "Enter", preventDefault() {} });
+up.onkeyup({ key: "Enter" });
+assert.equal(card(), second);
+deck.step(-1);
+assert.equal(card(), paper);
 deck.dispose();
 assert.deepEqual(JSON.parse(saved).history, []);
 console.log(

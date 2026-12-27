@@ -22,13 +22,21 @@
 | 输入 | 处理方式 | 遇到问题时 |
 | --- | --- | --- |
 | TXT | 探测编码，分段解码并识别章、回和卷。过长的单行或章节会拆成多个可定位片段。 | 乱码时在编辑器里用正确编码打开，再另存为 UTF-8。大文件直接导入，跳过压缩包中转。 |
-| EPUB | 读取容器、书目和阅读顺序，提取正文。原书题名可能与文件名不同。 | 纯图片、加密或缺失正文的 EPUB 可能没有可用文本。只保留文本阅读所需内容。 |
+| EPUB | 按书脊顺序导入正文、插图和纯图片页。原书题名可能与文件名不同。 | 仅使用书内资源。缺图时保留可读的文字。无法读取加密章节或还原复杂的固定版式。 |
 | DOCX | 解析主文档 XML 的段落、换行、制表符和表格文本。跳过删除的修订文字。 | 页眉、批注、嵌入对象和版式不随正文导入。不能读取时先另存为标准 DOCX。 |
 | DOC | 读取 Word 97–2003 二进制文档的主文本，按字符片段还原。 | 更早的 Word、RTF 或改后缀的 HTML 文件，先用办公软件转换成 DOCX。 |
 | PDF | 按页提取文字层，依据文字坐标推断换行和空格。部分无文字页会提示。全空则拒绝入库。 | 扫描件先做 OCR。多栏、竖排、公式、缺字形映射的文件可能乱序或缺字。检查可复制的文字是否正确。 |
 | ZIP、RAR | 从各级目录导入上述五种格式，忽略无关附件。不会递归打开内层压缩包。 | 加密、分卷、损坏的包先在本地完整解压。旧 ZIP 若文件名乱码，改用 UTF-8 文件名重新压缩。 |
 
 Word 和 PDF 只提取纯文本，不执行宏，不需要上传。密码保护的文件请先在原软件里打开并导出可读取的副本。转换超时可分卷后再试。Android 需要可用的系统 WebView。
+
+### EPUB 插图与纯图片书
+
+- 1.5.4 起，目录优先读取 EPUB 3 的导航目录或 EPUB 2 的 NCX。正文按照书脊顺序显示。分文件保存的插图页和续文仍可逐页阅读，不再各生成一个目录项。没有可用目录时按文档标题、标题标签和序号回退，保留首段原文。
+- 点按插图打开大图，双指缩放，放大后拖动查看细节。双击可放大或复位。Android 点右上角关闭或按返回，Windows 支持滚轮、加减键、方向键、数字 0 和 Esc。
+- 翻页模式会把放不下的插图移到下一页并等比缩放，纯图片章节一图一页。滚动模式按顺序连续排列。超长图可以在大图中放大查看。纯图片书没有可搜索的文字层。
+- 支持书内 JPEG、PNG、WebP、GIF 位图以及 SVG 容器里引用的位图。Android 静态显示 GIF。跳过网络外链，不执行脚本。纯矢量 SVG、CSS 背景图和复杂叠图暂不保证显示。原书插图按正文顺序作为独立图块排版。
+- 更新应用后，请保留书架上已有的书，再次添加原始 EPUB。旧索引缺少完整的原书目录和图片信息。Windows 按原文件摘要匹配，Android 首次升级旧书时还会核对书名、作者、正文和已有插图。唯一匹配后沿用书籍 ID，迁移阅读位置、书签和笔记。遇到同名不同版本或无法唯一匹配的旧副本时，Android 另建书目并保留原书。
 
 ### 资源上限
 
@@ -46,6 +54,9 @@ Word 和 PDF 只提取纯文本，不执行宏，不需要上传。密码保护�
 | [AddBooksPanel.kt](../app/src/main/java/com/quark/reader/AddBooksPanel.kt) 与 [BookDiscovery.kt](../app/src/main/java/com/quark/reader/BookDiscovery.kt) | 选书面板、授权、扫描、取消过期查询和勾选状态。新增常用文件夹时修改 `dirs`，测试拒绝授权和手动选择。 |
 | [LocalBookImport.kt](../app/src/main/java/com/quark/reader/LocalBookImport.kt) | 文件类型、批量限制、ZIP 分项解压、错误汇总和临时目录。 |
 | [Books.kt](../app/src/main/java/com/quark/reader/Books.kt) 与 [TxtStream.kt](../app/src/main/java/com/quark/reader/TxtStream.kt) | 归一化文本、解析 EPUB、生成按字节偏移的索引。完成正文和索引后才把书目写入书架。 |
+| [EpubContents.kt](../app/src/main/java/com/quark/reader/EpubContents.kt) 与 [EpubUpgrade.kt](../app/src/main/java/com/quark/reader/EpubUpgrade.kt) | 目录条目指向对应的书脊片段。重新导入时先生成新文件，再一起提交文件索引、进度和书签。 |
+| [EpubImages.kt](../app/src/main/java/com/quark/reader/EpubImages.kt)、[IllustrationSpan.kt](../app/src/main/java/com/quark/reader/IllustrationSpan.kt) 和 [PictureDialog.kt](../app/src/main/java/com/quark/reader/PictureDialog.kt) | Android 用 U+FFFC 标出图片位置，索引按序保存编号与尺寸。原图按书保存在应用私有目录，翻页与滚动共享排版和按需采样。 |
+| [importer.js](../firefox-reader/src/importer.js) 和 [illustrations.js](../firefox-reader/src/illustrations.js) | Windows 将本地图片 Blob 与章节一起存入 IndexedDB。正文清洗后才把占位符换成图片，移除章节时释放临时 URL。 |
 | [DocumentConverter.kt](../app/src/main/java/com/quark/reader/DocumentConverter.kt) | Android 本地 WebView 只提供桥接页、Worker 和当前输入，分块收回 TXT 或 EPUB。 |
 | [desktop.js](../desktop/desktop.js)、[documents.js](../desktop/documents.js)、[stream.js](../desktop/stream.js) | Windows 拖放、打开文件、Worker 生命周期、IndexedDB 分段存储。 |
 | [convert.js](../tools/document-engine/convert.js) 与 [word.js](../tools/document-engine/word.js) | 双端共用的 PDF.js、Word、RAR 与桌面 ZIP 解析。修改源文件后重新生成资源。 |

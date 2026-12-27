@@ -143,7 +143,65 @@ globalThis.ReaderStore = (() => {
     book.cacheEpoch ||= crypto.randomUUID();
     await transaction(["books", "chapters"], async (tx) => {
       const existing = await request(tx.objectStore("books").get(book.id));
-      if (existing) book = { ...book, ...existing };
+      if (existing) {
+        const incoming = book;
+        book = { ...incoming, ...existing };
+        if (incoming.epubRevision) {
+          // Import identity is the hash of the original EPUB. Keep user fields
+          // while replacing stale navigation, even for earlier illustrated books.
+          const previous = existing.spine || existing.chapters;
+          const pages = incoming.spine || incoming.chapters;
+          const textOnly =
+            !existing.illustrated &&
+            incoming.illustrated &&
+            previous.length !== pages.length;
+          const targets = textOnly ? pages.filter((c) => !c.gallery) : pages;
+          const urls = new Map(
+            previous.map((c, i) => [c.url, targets[i]?.url]),
+          );
+          const byUrl = new Map(chapters.map((c) => [c.url, c]));
+          const move = (a) => {
+            if (!a) return a;
+            const next = { ...a, url: urls.get(a.url) || a.url };
+            const part = byUrl.get(next.url);
+            if (
+              !existing.illustrated &&
+              part?.pictures &&
+              !part.gallery &&
+              next.index > 0
+            ) {
+              // Old anchor indices counted text blocks only. The reader adds
+              // one synthetic heading slot and now also counts each picture.
+              const template = document.createElement("template");
+              template.innerHTML = part.content;
+              const heading = template.content.querySelector("h1,h2,h3");
+              if (
+                !part.continuation &&
+                heading?.textContent.trim() === part.title &&
+                !heading.querySelector("[data-epub-picture]")
+              )
+                heading.remove();
+              const nodes = template.content.querySelectorAll(
+                "p,h2,h3,h4,li,pre,span[data-epub-picture]",
+              );
+              for (let i = 0; i < nodes.length && i + 1 <= next.index; i++) {
+                if (nodes[i].hasAttribute("data-epub-picture")) next.index++;
+              }
+            }
+            return next;
+          };
+          book.chapters = incoming.chapters;
+          book.spine = incoming.spine;
+          book.firstUrl = incoming.firstUrl;
+          book.illustrated = incoming.illustrated;
+          book.epubRevision = incoming.epubRevision;
+          book.progress = move(existing.progress);
+          book.bookmarks = existing.bookmarks?.map((m) => ({
+            ...m,
+            anchor: move(m.anchor),
+          }));
+        }
+      }
       tx.objectStore("books").put(book);
       for (const chapter of chapters)
         tx.objectStore("chapters").put({

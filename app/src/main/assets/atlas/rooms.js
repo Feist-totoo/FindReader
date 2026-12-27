@@ -1,3 +1,12 @@
+import { quickDial } from "./quick-dial.js";
+import { museumQuick } from "./museum-quick.js";
+import {
+  advanceWatch,
+  createWatch,
+  flightMs,
+  openingMs,
+  frameDelta,
+} from "./watch-motion.js";
 import { lens } from "./lens.js";
 import { track, ramp } from "./voyage.js";
 import * as T from "./three.js";
@@ -765,6 +774,7 @@ export function rooms({ stage, books, select, mode, label, initial }) {
       ranges.findIndex((r) => i >= r.first && i < r.end),
     );
   function closePanel() {
+    if (plaza?.close() || watch?.close()) return true;
     const visible = !directory.hidden;
     directory.hidden = true;
     return visible;
@@ -804,7 +814,7 @@ export function rooms({ stage, books, select, mode, label, initial }) {
           .applyMatrix4(book.matrixWorld)
           .project(camera);
       const l = document.createElement("span");
-      l.className = "plate";
+      l.className = highlight?.i === i ? "plate located" : "plate";
       l.textContent = b.title;
       l.dataset.index = i;
       const unit =
@@ -996,10 +1006,64 @@ export function rooms({ stage, books, select, mode, label, initial }) {
       !n
         ? "暂无藏书"
         : gallery
-          ? "馆藏   " + (index + 1) + "   /   " + n
+          ? "广场   " + (index + 1) + "   /   " + n
           : ranges[serial].name + " · " + (serial + 1) + " / " + pages + "  ≡",
     );
   }
+  const plaza = gallery
+    ? museumQuick({ stage, books, scene: { focus } })
+    : null;
+  const watch = gallery
+    ? null
+    : quickDial({
+        stage,
+        books,
+        cinematic: true,
+        initial: () => index,
+        detail: (i) =>
+          ranges[shelfOf(i)].name + " · 第 " + (shelfOf(i) + 1) + " 架",
+        onOpen() {
+          closePanel();
+          clearHighlight();
+          if (reduce.matches) return;
+          frames = frameCost = 0;
+          if (renderer.getPixelRatio() !== flightRatio)
+            renderer.setPixelRatio(flightRatio);
+          anim = {
+            preview: true,
+            clock: createWatch(),
+            kind: 2,
+            hand: 1,
+            at: performance.now(),
+          };
+        },
+        preview(offset) {
+          if (anim?.preview) anim.clock.offset = offset;
+        },
+        finish(i) {
+          const clock = anim?.clock;
+          if (anim?.preview) anim = null;
+          if (i !== null) go(shelfOf(i), i, 1, true, clock || null, true);
+          else if (clock) {
+            current.node.visible = true;
+            titles.style.opacity = "";
+            streaks.visible = false;
+            current.fly(0);
+            current.node.position.z = -6;
+            current.node.rotation.y = 0;
+            camera.position.set(0, 0, 0);
+            camera.rotation.set(0, 0, 0);
+            sparks.position.z = 0;
+            lamp.intensity = 65;
+            rim.color.set(0xffe2b6);
+            if (renderer.getPixelRatio() !== normalRatio)
+              renderer.setPixelRatio(normalRatio);
+            titles.hidden = false;
+            plates();
+            stamp = -Infinity;
+          }
+        },
+      });
   if (gallery) bays();
   else current = build(serial);
   update();
@@ -1048,44 +1112,58 @@ export function rooms({ stage, books, select, mode, label, initial }) {
     };
     update();
   }
+  function clearHighlight() {
+    if (!highlight) return;
+    highlight.o.position.z = 0.17;
+    titles.querySelector(".located")?.classList.remove("located");
+    highlight = null;
+  }
   function illuminate() {
     if (highlightIndex === undefined) return;
     const o = current.volumes.find((v) => v.i === highlightIndex)?.book;
-    if (o) highlight = { o, at: performance.now() };
+    if (o) {
+      highlight = { o, i: highlightIndex, at: performance.now() };
+      titles
+        .querySelector('[data-index="' + highlightIndex + '"]')
+        ?.classList.add("located");
+    }
     highlightIndex = undefined;
   }
-  function go(to, i, dir = Math.sign(to - serial) || 1, focused = false) {
+  function go(
+    to,
+    i,
+    dir = Math.sign(to - serial) || 1,
+    focused = false,
+    clock = null,
+    throughWatch = false,
+  ) {
     if (anim) {
       pending = { to, i, dir, focused };
-      // Make room for queued input without losing or rewinding an in-flight shot.
-      if (anim.duration > 1020) {
-        const now = performance.now();
-        const elapsed = clamp((now - anim.at) / anim.duration);
-        anim.duration = 1020;
-        anim.at = now - elapsed * anim.duration;
-      }
+      // Coalesce rapid input by destination. Do not retime the current
+      // shot or the next one to catch up with the gestures.
       return;
     }
-    if (highlight) highlight.o.position.z = 0.17;
-    highlight = null;
+    clearHighlight();
     index = i;
     highlightIndex = focused ? i : undefined;
-    if (serial === to) {
+    if (serial === to && !throughWatch) {
       illuminate();
       update();
       return;
     }
     serial = to;
     update();
-    titles.hidden = true;
+    if (!clock) titles.hidden = true;
+    if (watch) watch.busy = true;
     next = build(to);
     next.node.position.z = -60;
-    const kind =
-      lastKind < 0
+    const kind = throughWatch
+      ? 2
+      : lastKind < 0
         ? Math.floor(Math.random() * 5)
         : mod(lastKind + 1 + Math.floor(Math.random() * 4), 5);
     lastKind = kind;
-    const hand = (Math.random() < 0.5 ? -1 : 1) * dir;
+    const hand = throughWatch ? 1 : (Math.random() < 0.5 ? -1 : 1) * dir;
     next.node.visible = false;
 
     next.fly(1, kind, hand);
@@ -1102,11 +1180,18 @@ export function rooms({ stage, books, select, mode, label, initial }) {
     }
     anim = {
       at: performance.now(),
-      duration: reduce.matches ? 220 : 3090 + Math.random() * 235,
+      duration: reduce.matches ? 220 : flightMs,
       simple: reduce.matches,
       kind,
       hand,
+      clock,
+      elapsed: 0,
     };
+    if (anim.simple && clock) {
+      // If motion was disabled while the picker was open, release its UI.
+      watch.present({ merge: 1 });
+      anim.clock = null;
+    }
   }
   function step(d) {
     if (!n || !d) return;
@@ -1131,6 +1216,15 @@ export function rooms({ stage, books, select, mode, label, initial }) {
       t - stamp < (gallery ? (yaw !== index ? 16 : 150) : 120)
     )
       return;
+    // Stable cruising needs less fill rate. The dial and its labels
+    // continue on their own input/animation frames.
+    if (
+      anim?.preview &&
+      anim.clock.age >= openingMs &&
+      anim.clock.velocity < 0.04 &&
+      t - stamp < 31
+    )
+      return;
     if (!gallery && anim && !anim.simple && t > anim.at && stamp >= anim.at) {
       frameCost += Math.min(300, t - stamp);
       frames++;
@@ -1152,17 +1246,30 @@ export function rooms({ stage, books, select, mode, label, initial }) {
       }
     }
     stamp = t;
-    let flight;
+    let flight,
+      pose,
+      f = 0;
     const frameAnim = anim;
-    // First use may compile a material on the GPU. Keep the opening beats
-    // intact when a frame stalls, but let queued navigation catch up normally.
-    if (anim && !gallery && !anim.simple && !pending && anim.duration > 1250) {
-      const prev = anim.lastFrame ?? anim.at;
-      if (prev - anim.at < anim.duration * 0.27 && t - prev < 1400)
-        anim.at += Math.max(0, t - prev - 92);
-      anim.lastFrame = Math.max(prev, t);
+    if (anim) {
+      if (gallery) f = clamp((t - anim.at) / anim.duration);
+      else {
+        const dt = frameDelta(anim.lastFrame ?? anim.at, t);
+        anim.lastFrame = Math.max(anim.at, t);
+        if (anim.clock) {
+          pose = advanceWatch(anim.clock, dt, !anim.preview);
+          f = pose.phase;
+          if (!anim.settled) {
+            watch.present(pose);
+            anim.settled = anim.preview ? pose.list === 1 : pose.merge === 1;
+          }
+          titles.hidden = pose.captions === 0;
+          titles.style.opacity = titles.hidden ? "" : String(pose.captions);
+        } else {
+          anim.elapsed += dt;
+          f = clamp(anim.elapsed / anim.duration);
+        }
+      }
     }
-    const f = anim ? clamp((t - anim.at) / anim.duration) : 0;
     if (gallery) {
       if (anim) {
         const u = clamp(
@@ -1190,13 +1297,20 @@ export function rooms({ stage, books, select, mode, label, initial }) {
       camera.rotation.z = -follow * 0.026;
       camera.rotation.x = -0.112 - 0.018 * Math.abs(follow);
       bays();
+      lamp.intensity =
+        79 +
+        (anim?.reveal && f > 0.58
+          ? 40 * Math.sin(((f - 0.58) * Math.PI) / 0.42)
+          : 0);
     } else if (anim) {
       const { hand, kind, simple } = anim;
       const path = track(f, kind, hand);
       if (!simple) flight = path;
       const { travel, depart, assembly, speed, roll, x, y, yaw, pitch } = path;
-      current.node.visible = simple ? f < 0.48 : travel < 10.8;
-      next.node.visible = simple ? f >= 0.48 : f > 0.621;
+      current.node.visible = simple
+        ? f < 0.48
+        : travel < 10.8 && (!pose || f < 0.275);
+      if (next) next.node.visible = simple ? f >= 0.48 : f > 0.621;
       if (simple) {
         next.node.position.z = -6;
         next.fly(0, kind, hand);
@@ -1208,23 +1322,29 @@ export function rooms({ stage, books, select, mode, label, initial }) {
           current.node.rotation.y = hand * 0.39 * depart;
           current.fly(depart, kind, hand);
         }
-        if (next.node.visible) {
+        if (next?.node.visible) {
           next.node.position.z = -60 + travel;
           next.node.rotation.y = -hand * 0.35 * assembly;
           next.fly(assembly, (kind + 2) % 5, -hand);
         }
-        camera.position.set(x, y, 0);
-        camera.rotation.set(pitch, yaw, roll, "YXZ");
+        // Keep the spindle and the vanishing point aligned through absorption.
+        const steering = pose ? pose.bridge : 1;
+        camera.position.set(x * steering, y * steering, 0);
+        const bank = pose ? roll * steering * 0.42 : roll;
+        camera.rotation.set(pitch * steering, yaw * steering, bank, "YXZ");
         lamp.color
           .set(current.light)
           .lerp(new T.Color(0x94c4ff), ramp(0.089, 0.364, f))
-          .lerp(new T.Color(next.light), ramp(0.394, 0.764, f));
+          .lerp(
+            new T.Color(next?.light ?? current.light),
+            ramp(0.394, 0.764, f),
+          );
         lamp.intensity = 65 + 111 * path.turn + 102 * speed;
         rim.color.set(0xffe2b6).lerp(new T.Color(0x89bfff), path.turn);
         sparks.position.z = travel % 13;
-        streaks.visible = f > 0.27 && f < 0.82;
+        streaks.visible = f > 0.27 && f < 0.82 && steering > 0;
         streaks.position.z = travel % 10;
-        streaks.material.opacity = 0.153 * speed * speed;
+        streaks.material.opacity = 0.153 * speed * speed * steering;
       }
       if (f === 1) {
         disposeTree(current.node);
@@ -1247,24 +1367,27 @@ export function rooms({ stage, books, select, mode, label, initial }) {
           const { to, i, dir, focused } = pending;
           pending = null;
           go(to, i, dir, focused);
-          if (anim) anim.duration = Math.min(anim.duration, 1250);
+          if (anim && !anim.simple) anim.at += 180;
         }
         if (!anim) {
           if (renderer.getPixelRatio() !== normalRatio)
             renderer.setPixelRatio(normalRatio);
+          if (watch) watch.busy = false;
           plates();
           titles.hidden = false;
           illuminate();
         }
       }
     }
-    sparks.position.y = 0.28 * Math.sin(t * 0.00024);
+    if (!pose || pose.phase > 0)
+      sparks.position.y = 0.28 * Math.sin(t * 0.00024);
+    sparks.visible = !gallery && (!pose || pose.veil < 1);
     if (!gallery && !anim) lamp.color.set(current.light);
     if (highlight) {
       const { o, at } = highlight;
-      const k = clamp((t - at) / 1600);
-      o.position.z = 0.17 + 0.55 * Math.sin(Math.PI * k);
-      if (k === 1) highlight = null;
+      const k = clamp((t - at) / 2350);
+      if (!reduce.matches) o.position.z = 0.17 + 0.41 * Math.sin(Math.PI * k);
+      if (k === 1) clearHighlight();
     }
     if (atlas) {
       const u = anim && anim === frameAnim && !anim.simple ? f : 0;
@@ -1280,6 +1403,7 @@ export function rooms({ stage, books, select, mode, label, initial }) {
         u > 0 ? flight.travel : 0,
         anim?.hand ?? 1,
         camera.rotation.z,
+        pose,
       );
       const mist = ramp(0.085, 0.245, u) * (1 - ramp(0.733, 0.87, u));
       scene.fog.density = mist * (0.032 + 0.014 * ramp(0.341, 0.55, u));
@@ -1289,7 +1413,15 @@ export function rooms({ stage, books, select, mode, label, initial }) {
         .lerp(new T.Color(0xf2b278), ramp(0.478, 0.72, u));
     }
     if (flight && f < 1)
-      optics.render(scene, camera, f, flight.speed, frameAnim.hand);
+      optics.render(
+        scene,
+        camera,
+        f,
+        flight.speed,
+        frameAnim.hand,
+        null,
+        pose?.freeze ?? 0,
+      );
     else renderer.render(scene, camera);
   }
   const warmup = gallery ? null : setTimeout(prime, 600);
@@ -1310,6 +1442,7 @@ export function rooms({ stage, books, select, mode, label, initial }) {
         yaw = trailYaw = from;
       }
       turn(i);
+      anim.reveal = true;
       return;
     }
     go(shelfOf(i), i, 1, true);
@@ -1321,7 +1454,12 @@ export function rooms({ stage, books, select, mode, label, initial }) {
     focus,
     closePanel,
     back: closePanel,
+    key: watch?.key,
     enter(key) {
+      if (plaza && !key) {
+        turnQueue = 0;
+        return plaza.open(index);
+      }
       if (!gallery && !key) {
         browse();
         return;
@@ -1388,6 +1526,8 @@ export function rooms({ stage, books, select, mode, label, initial }) {
     },
     dispose() {
       clearTimeout(warmup);
+      plaza?.dispose();
+      watch?.dispose();
       directory.remove();
       disposeTree(scene);
       atlas?.dispose();

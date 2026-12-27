@@ -19,7 +19,7 @@ Copy-Item ../app/src/main/assets/documents/convert.js,../app/src/main/assets/doc
 Copy-Item main.cjs,documents.js,bridge.js,desktop.js,desktop.css,stream.js,package.json $app -Force
 Copy-Item ../app/src/main/res/mipmap-xxxhdpi/ic_launcher_legacy.png "$app/icon.png" -Force
 $src='../firefox-reader/src'
-foreach ($name in 'library-store.js','importer.js','client.js','reader.js','reader.html','reader.css','reader-core.js','native-ui.css','native-themes.js','reading-tools.js','bookmarks.js','continuation.js','catalogue-view.js','icons','vendor') {
+foreach ($name in 'library-store.js','importer.js','client.js','reader.js','illustrations.js','reader.html','reader.css','reader-core.js','native-ui.css','native-themes.js','reading-tools.js','bookmarks.js','continuation.js','catalogue-view.js','icons','vendor') {
     Copy-Item "$src/$name" $app -Recurse -Force
 }
 $policy='<meta http-equiv="Content-Security-Policy" content="default-src ''self''; object-src ''none''; frame-src ''none''; base-uri ''none''; style-src ''self'' ''unsafe-inline''; img-src ''self'' data: blob:; font-src ''self'' data: blob:">'

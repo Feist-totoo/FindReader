@@ -1,0 +1,76 @@
+/* Shared by the terminal shadow tree in WebView and Electron. */
+main {
+  padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+}
+.shortcuts,
+#digits {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 6px;
+  user-select: none;
+}
+#digits {
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 4px;
+}
+.shortcuts button,
+#digits button {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  border-radius: 5px;
+  background: #202124;
+  color: var(--ink);
+  font: 500 15px/1 var(--mono);
+}
+.shortcuts button:last-child,
+#digits [data-key="Enter"] {
+  margin-left: 0;
+  font: 500 14px/1 var(--zh);
+}
+.shortcuts button:last-child,
+#digits [data-key="Backspace"] {
+  color: var(--accent);
+}
+#digits [data-key="Enter"]:enabled {
+  color: var(--bg);
+  background: var(--accent);
+}
+#digits button:disabled {
+  color: var(--muted);
+}
+#range {
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+input[readonly] {
+  color: var(--accent);
+}
+@media (hover: hover) {
+  .shortcuts button:hover,
+  #digits button:enabled:hover {
+    filter: brightness(1.3);
+  }
+}
+.shortcuts button:active,
+#digits button:enabled:active {
+  background: #43322b;
+}
+@media (max-width: 650px) {
+  #digits {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  #digits [data-key="Backspace"] {
+    grid-area: 1 / 6;
+  }
+}
+@media (max-width: 315px) {
+  #digits {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  #digits [data-key="Backspace"] {
+    grid-area: auto;
+  }
+}

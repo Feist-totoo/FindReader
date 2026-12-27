@@ -1,3 +1,4 @@
+import { quickDial } from "./quick-dial.js";
 import { catalog } from "./catalog.js";
 import { mod } from "./materials.js";
 import {
@@ -306,6 +307,7 @@ export function sky({ stage, books, label, select, initial, mode }) {
     canvas.width = w * scale;
     canvas.height = h * scale;
     c.setTransform(scale, 0, 0, scale, 0, 0);
+    last = 0;
   }
   function goto(az, alt, fov, duration = 900) {
     vx = vy = 0;
@@ -344,19 +346,51 @@ export function sky({ stage, books, label, select, initial, mode }) {
       lat / D,
     ];
   }
-  function focus(i) {
+  function constellation(i) {
+    return items.findIndex((b) => i >= b.first && i < b.first + b.slots.length);
+  }
+  let frozenAt = null;
+  const scope = quickDial({
+    stage,
+    books,
+    scope: true,
+    initial: () =>
+      chosen >= 0
+        ? chosen
+        : target().first < books.length
+          ? target().first
+          : initial,
+    detail: (i) => items[constellation(i)].name,
+    onOpen() {
+      frozenAt = performance.now();
+      vx = vy = 0;
+    },
+    finish(i) {
+      if (motion) motion.at += performance.now() - frozenAt;
+      frozenAt = null;
+      if (i !== null) focus(i, true);
+    },
+  });
+  function focus(i, throughScope = false) {
     chosen = i;
-    current = items.findIndex(
-      (b) => i >= b.first && i < b.first + b.slots.length,
-    );
+    current = constellation(i);
     const b = target();
     level = 2;
     sessionStorage.setItem("last-" + mode, books[i].id);
-    goto(
-      ...vector(b, b.ps[b.slots[i - b.first]], 0),
-      Math.min(100, (b.r * 0.85) / Math.min(1, w / h)),
-      880,
-    );
+    const star = vector(b, b.ps[b.slots[i - b.first]], 0);
+    const zoom = Math.min(100, (b.r * 0.85) / Math.min(1, w / h));
+    if (
+      throughScope &&
+      !matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      // Keep the star on the optical axis through the pause and the zoom.
+      goto(...star, Math.max(82, cam.fov), 520);
+      // Frame nearby stars too, accounting for the narrow axis on a phone.
+      const radius = Math.tan(b.r * D) * 1.55;
+      const field = (2 * Math.atan(radius / Math.min(1, w / h))) / D;
+      motion.lock = { star, zoom: Math.min(68, field) };
+      reveal = 0;
+    } else goto(...star, zoom, throughScope ? 120 : 880);
     update();
   }
   function show(id, l = 1) {
@@ -375,11 +409,13 @@ export function sky({ stage, books, label, select, initial, mode }) {
     update();
   }
   function back() {
+    if (scope?.close()) return true;
     if (!level) return false;
     show(current, level - 1);
     return true;
   }
   function step(d) {
+    scope?.close();
     if (level === 2) focus(mod(chosen + d, books.length));
     else show(current + d, level);
   }
@@ -392,18 +428,26 @@ export function sky({ stage, books, label, select, initial, mode }) {
     } else select(chosen);
   }
   function draw(t) {
+    if (frozenAt !== null && last) return;
     if (!motion && !vx && !vy && last && t - last < 32) return;
     const dt = Math.min(t - last, 50);
     last = t;
-    if (motion) {
+    if (motion && frozenAt === null) {
       const { at, duration, from, to } = motion,
         u = clamp((t - at) / duration, 0, 1),
         p = u * u * (3 - 2 * u);
       cam.q.copy(levelTween(from.q, to.q, p));
       cam.fov = from.fov + (to.fov - from.fov) * p;
       if (u === 1) {
-        motion = null;
-        if (level === 2) bubble.hidden = false;
+        if (motion.lock) {
+          const { star, zoom } = motion.lock;
+          goto(...star, zoom, 750);
+          motion.at += 260;
+          reveal = motion.at;
+        } else {
+          motion = null;
+          if (level === 2) bubble.hidden = false;
+        }
       }
     } else if (vx || vy) {
       rotate(cam.q, vx * dt, vy * dt, (cam.fov * D) / h);
@@ -650,7 +694,13 @@ export function sky({ stage, books, label, select, initial, mode }) {
   return {
     draw,
     resize,
-    focus,
+    focus(i) {
+      scope?.close();
+      focus(i);
+    },
+    key: scope?.key,
+    closePanel: scope?.close,
+    dispose: scope?.dispose,
     step,
     enter,
     back,

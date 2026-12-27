@@ -68,6 +68,11 @@ class ScrollReaderView @JvmOverloads constructor(ctx: Context, attrs: AttributeS
         scrollView.overScrollMode = ScrollView.OVER_SCROLL_NEVER
         scrollView.isVerticalScrollBarEnabled = false
         scrollView.viewTreeObserver.addOnScrollChangedListener {
+            for ((ci, holder) in holders) {
+                if (handle?.chapters?.getOrNull(ci)?.pictures?.isNotEmpty() == true &&
+                    holder.block.bottom > scrollView.scrollY && holder.block.top < scrollView.scrollY + height)
+                    holder.bodyView.invalidate()
+            }
             if (positioning || pendingPosition != null || adjustingRange) return@addOnScrollChangedListener
             if (unloadedPosition?.anchor?.chapterIndex != visibleChapter()) unloadedPosition = null
             ensureRange()
@@ -78,6 +83,14 @@ class ScrollReaderView @JvmOverloads constructor(ctx: Context, attrs: AttributeS
     private val gestureDetector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent): Boolean = true
         override fun onSingleTapUp(e: MotionEvent): Boolean {
+            val location = IntArray(2)
+            for (holder in holders.values) {
+                val body = holder.bodyView
+                body.getLocationOnScreen(location)
+                val y = e.rawY - location[1]
+                if (y >= 0 && y < body.height &&
+                    IllustrationSpan.openAt(body.layout ?: continue, e.rawX - location[0], y)) return true
+            }
             val w = width
             if (tapSideEnabled && e.x < w * 0.30f) onSideTap?.invoke(false)
             else if (tapSideEnabled && e.x > w * 0.70f) onSideTap?.invoke(true)
@@ -109,6 +122,22 @@ class ScrollReaderView @JvmOverloads constructor(ctx: Context, attrs: AttributeS
         // 手势在 dispatchTouchEvent 统一分发，保持接口兼容
     }
 
+    private var pageWidth = 0
+    private var pageHeight = 0
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        val h = MeasureSpec.getSize(heightMeasureSpec)
+        // Rebuild before measuring children. Replacing them during onSizeChanged leaves
+        // zero-height chapter blocks when the pending scroll anchor is first restored.
+        if (w > 0 && h > 0 && (w != pageWidth || h != pageHeight)) {
+            pageWidth = w
+            pageHeight = h
+            if (holders.keys.any { handle?.chapters?.getOrNull(it)?.pictures?.isNotEmpty() == true }) relayout()
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
     private fun buildChapterBlock(ci: Int): View {
         val h = handle ?: return View(context)
         val st = style
@@ -121,7 +150,10 @@ class ScrollReaderView @JvmOverloads constructor(ctx: Context, attrs: AttributeS
         val baseTf = st.typeface ?: Typeface.DEFAULT
         val boldTf = Typeface.create(baseTf, Typeface.BOLD)
 
-        if (ci == 0) {
+        val rawText = h.chapterText(ci)
+        val chapter = h.chapters[ci]
+        val gallery = chapter.isGallery(rawText)
+        if (ci == 0 && !gallery) {
             val name = TextView(context).apply {
                 text = "《${h.title}》"
                 typeface = boldTf
@@ -142,8 +174,8 @@ class ScrollReaderView @JvmOverloads constructor(ctx: Context, attrs: AttributeS
             }
         }
 
-        val chTitleText = h.chapters.getOrNull(ci)?.title?.trim().orEmpty()
-        if (chTitleText.isNotEmpty()) {
+        val chTitleText = chapter.displayHeading.trim()
+        if (!gallery && chTitleText.isNotEmpty()) {
             val title = TextView(context).apply {
                 text = chTitleText
                 typeface = boldTf
@@ -156,7 +188,6 @@ class ScrollReaderView @JvmOverloads constructor(ctx: Context, attrs: AttributeS
             block.addView(title)
         }
 
-        val rawText = h.chapterText(ci)
         val hlRange = if (ci == highlightChapter) highlightRange else null
         val formatted = ChapterTextFormatter.format(
             rawBody = rawText,
@@ -169,15 +200,20 @@ class ScrollReaderView @JvmOverloads constructor(ctx: Context, attrs: AttributeS
             theme = st.theme,
             fontSizePx = st.fontSizePx,
             paraSp = st.paraSp,
-            highlightRawRange = hlRange
+            highlightRawRange = hlRange,
+            illustrated = chapter.pictures.isNotEmpty(),
+            structuredEpub = h.meta.epubDigest.isNotEmpty()
         )
 
         val body = TextView(context).apply {
             typeface = baseTf
+            val available = (pageHeight - 34.dp(context)).coerceAtLeast(1)
+            IllustrationSpan.attach(this, h, ci, formatted, pageWidth - pad * 2,
+                if (gallery) available else available * 2, false)
             setText(formatted.text, TextView.BufferType.SPANNABLE)
             textSize = st.fontSizePx / resources.displayMetrics.scaledDensity
             setTextColor(st.theme.fg)
-            setLineSpacing(st.fontSizePx * (st.lineSp - 1f), 1f)
+            setLineSpacing(if (gallery) 0f else st.fontSizePx * (st.lineSp - 1f), 1f)
             includeFontPadding = false
         }
         block.addView(body)

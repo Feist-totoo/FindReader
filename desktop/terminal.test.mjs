@@ -44,6 +44,19 @@ test("CLI echoes page commands and keeps global book numbers after filtering", (
     page: 2,
   });
 });
+test("CLI numeric shortcuts accept page numbers for ls and book numbers for open", () => {
+  const ids = Array.from({ length: 17 }, (_, i) => i);
+  assert.deepEqual(parseCommand("LS 02"), parseCommand("ls --page 2"));
+  assert.deepEqual(
+    pageOf(ids, parseCommand("ls 2").page).rows,
+    ids.slice(7, 14),
+  );
+  assert.equal(pageOf(ids, parseCommand("ls 0").page), null);
+  assert.equal(pageOf(ids, parseCommand("ls 4").page), null);
+  assert.deepEqual(parseCommand("open 02"), { op: "open", index: 1 });
+  assert.deepEqual(parseCommand("12"), parseCommand("open 12"));
+  assert.deepEqual(parseCommand("find 12"), { op: "find", term: "12" });
+});
 test("CLI derives bounded book progress from chapter and in-chapter progress", () => {
   assert.equal(progressOf({}), 0);
   assert.equal(progressOf({ ci: 2, ratio: 0.5, count: 10 }), 25);

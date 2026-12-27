@@ -4,15 +4,15 @@
 
 想做自己的书架？[Fork 仓库](https://github.com/Feist-totoo/FindReader/fork)，从[书架与阅读器 DIY 指南](docs/DIY.md)开始。用编程助手修改时，可以让它先读 [AGENTS.md](AGENTS.md)。
 
-[![最新版本](https://img.shields.io/github/v/release/Feist-totoo/FindReader?color=14786e&label=Release)](https://github.com/Feist-totoo/FindReader/releases/latest)　[Android APK](https://github.com/Feist-totoo/FindReader/releases/download/v1.5.2/FindReader-v1.5.2.apk) · [Windows x64 独立 EXE](https://github.com/Feist-totoo/FindReader/releases/download/v1.5.2/FindReader-v1.5.2-Windows-x64.exe) · [Windows x64 便携 ZIP](https://github.com/Feist-totoo/FindReader/releases/download/v1.5.2/FindReader-v1.5.2-Windows-x64.zip) · [更新说明](https://github.com/Feist-totoo/FindReader/releases/tag/v1.5.2)
+[![最新版本](https://img.shields.io/github/v/release/Feist-totoo/FindReader?color=14786e&label=Release)](https://github.com/Feist-totoo/FindReader/releases/latest)　[Android APK](https://github.com/Feist-totoo/FindReader/releases/download/v1.5.6/FindReader-v1.5.6.apk) · [Windows x64 独立 EXE](https://github.com/Feist-totoo/FindReader/releases/download/v1.5.6/FindReader-v1.5.6-Windows-x64.exe) · [Windows x64 便携 ZIP](https://github.com/Feist-totoo/FindReader/releases/download/v1.5.6/FindReader-v1.5.6-Windows-x64.zip) · [更新说明](https://github.com/Feist-totoo/FindReader/releases/tag/v1.5.6)
 
 ![觅览阅读器](art/FindReader-v1.4.0.jpg)
 
 [六座书阁](docs/1.3.2-六座书阁.md) · [导入说明与实测](docs/IMPORT.md)
 
-## 安装 v1.5.2
+## 安装 v1.5.6
 
-- **Android 7.0 及以上**　APK 使用 Release 构建，沿用此前 GitHub 版本的签名与包名 `com.quark.reader`，版本代码为 13。已安装同签名旧版的用户可直接覆盖安装。
+- **Android 7.0 及以上**　APK 使用 Release 构建，沿用此前 GitHub 版本的签名与包名 `com.quark.reader`，版本代码为 17。已安装同签名旧版的用户可直接覆盖安装。
 - **Windows x64**　直接运行独立 EXE，或完整解压 ZIP 后启动 `FindReader/FindReader.exe`。两种形式均已包含运行环境，未做 Windows 代码签名。按 Ctrl+O 导入，Ctrl+F 搜索，Page Up 和 Page Down 翻页。
 - 两端书库和阅读进度各自保存。Windows 版主打本地阅读，联网书源和章节下载由 Android 版提供。
 
@@ -24,11 +24,11 @@
 
 | 风格 | 试一试 |
 | --- | --- |
-| **CLI** | 字符开机后每页显示 7 本。手机在最新书单上快速下滑、电脑按 ↓ 追加下一页。上滑或按 ↑ 追加上一页，慢拖回看历史。输入书名筛选，`open 3` 阅读第 3 本，`info 3` 管理封面，`help` 查看命令。 |
-| **书阁** | 上下滑动穿过破碎、重组的书架，点架号直达长安、佛罗伦萨、伊斯法罕、京都、亚历山大或雅典。 |
-| **简约** | 长按抬起后自由散放，轻点露出的卡片阅读。上划丢出顶层，下划依次取回。拖空白处平移，双指缩放，右侧抽屉可归档。 |
-| **收藏馆** | 在独立展柜间每次转身 90°，点书或说明牌阅读，自选封面陈列在展柜旁的立牌上。 |
-| **星空** | 拖动探索以广州夏夜为参考的星空，越过水面看另一半天球。视角保持水平。选中星座后轻点亮星，在气泡中查看封面、书名和进度。 |
+| **CLI** | 每页 7 本，快速下滑或按 ↓ 追加下一页，上滑或按 ↑ 追加上一页，慢拖回看历史。点 `ls` 输入页码，点 `open` 输入书号，退格可改数字。用 `find` 搜书，`info 3` 管理第 3 本的封面，`help` 查看命令。 |
+| **书阁** | 上下滑动切换书架，点架号直达六座书阁。从左侧拉出怀表，拨动选书，按住停下。向左划，穿过隧道后目标书名会亮起。 |
+| **简约** | 长按抬起后自由散放，轻点露出的卡片阅读。上划丢出顶层，下划依次取回。按住左下方的上键或下键可连续收书或退回，松手即停。拖空白处平移，双指缩放，右侧抽屉可归档。 |
+| **收藏馆** | 在独立展柜间每次转身 90°，点书或说明牌阅读。点底部「广场」，从展览列表按书名直达展柜。自选封面陈列在展柜旁的立牌上。 |
+| **星空** | 拖动探索广州夏夜的星空，越过水面看另一半天球。轻点明亮的星辰查看封面和进度。从左侧拉出望远镜，上下选书，点镜心转向目标星辰，再自动放大星座。 |
 
 ![六座书阁实景对照](art/validation-1.3.2/six.jpg)
 
@@ -37,6 +37,7 @@
 - **Android**　书架点「＋」，勾选 TXT、EPUB 后点左下「确认添加」。可以只选文件或目录。Android 11 及以上全量扫描常用目录时需主动开启「所有文件访问权限」。聊天软件私有目录中的文件请先另存到共享存储。
 - **Windows**　将文件拖到书架，或按 Ctrl+O 选择文件。桌面版不扫描磁盘。
 - **批量导入**　一次选 1–9 本，或单独选一个 ZIP、RAR。Word（DOC、DOCX）和 PDF 在本地转为纯文本。无文字层的扫描件需先做 OCR，复杂版式可能乱序。详见[支持范围、大小限制和失败处理](docs/IMPORT.md)。
+- **EPUB 插图**　按原书顺序阅读图文和纯图片页，点图放大，双指或滚轮缩放。旧书需要补图或更新目录时，请保留书架上的书，重新导入同一份 EPUB。匹配成功后会迁移进度、书签和笔记。详见[插图支持与旧书升级](docs/IMPORT.md#epub-插图与纯图片书)。
 - **大文件**　大 TXT 建议直接导入。Android 分块探测编码、增量解码并写入索引，按字节偏移读取。Windows 分段写入 IndexedDB。[大文件测试记录](docs/1.2.0-双端测试.md)
 - **联网书源**　Android 支持导入多书源 JSON、搜索和预览。主动加入书架后再保存书目，按章缓存或选择离线下载。[书源格式](docs/source-format.md) · [书源工作台 MCP](tools/source-mcp/README.md)
 - **阅读定位**　支持连续滚动、左右分页、反向翻页、全文查找和书签摘录。Android 用 ReadingAnchor 记录原文位置，续读、切换日夜模式或改变字号时保留阅读位置。

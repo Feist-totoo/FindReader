@@ -39,6 +39,7 @@ window.browser = {
 addEventListener(
   "keydown",
   (e) => {
+    if (document.querySelector(".picture-viewer[open]")) return;
     if (e.ctrlKey && e.key === "f") {
       e.preventDefault();
       document.getElementById("text-search").click();

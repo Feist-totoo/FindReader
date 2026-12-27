@@ -82,10 +82,20 @@ class ReadingUpgradeDeviceTest {
         } finally { temp.delete() }
     }
     private fun local(count: Int=6): Books.Meta {
-        val id="upgrade-test-"+UUID.randomUUID(); ids.add(id)
         val text=(1..count).joinToString("\n") { ci -> "第${ci}章 山间来信\n"+(1..35).joinToString("\n") { p -> "第${ci}封信第${p}段，山风穿过松林，将远方的消息送到窗前。我们沿着石径走向清晨。" } }
-        Books.parseAndWriteNormalizedTxt(text.byteInputStream(),File(Books.dirBooks(ctx),"$id.txt"),File(Books.dirCache(ctx),"$id.json"),"回归测试")
-        return Books.Meta(id,"回归测试","回归测试","测试作者","txt",text.length.toLong(),count,true,System.currentTimeMillis()).also { Books.upsertMeta(ctx,it) }
+        val file = File.createTempFile("reader-test-", ".txt",ctx.cacheDir)
+        try {
+            file.writeText(text)
+            val done = CountDownLatch(1)
+            val meta = Books.importTxt(ctx, android.net.Uri.fromFile(file),"回归测试.txt",object:Books.ImportCallback {
+                override fun onHeadReady(id:String) {}
+                override fun onDone(id:String,ok:Boolean) { done.countDown() }
+            })
+            ids.add(meta.id)
+            assertTrue(done.await(30,TimeUnit.SECONDS))
+            assertTrue(meta.parsed)
+            return meta
+        } finally { file.delete() }
     }
     private fun launch(meta: Books.Meta): ReaderActivity {
         val a=instrumentation.startActivitySync(Intent(ctx,ReaderActivity::class.java).putExtra(ReaderActivity.EXTRA_BOOK_ID,meta.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as ReaderActivity
@@ -178,15 +188,237 @@ class ReadingUpgradeDeviceTest {
         OnlineDownloads.start(ctx,id); until { !OnlineDownloads.running(id) }
         assertEquals("done",OnlineBooks.downloadState(ctx,id).state)
     }
+    private fun illustratedBook(mixed: Boolean): Books.Meta {
+        val file = File.createTempFile("picture-", ".epub", ctx.cacheDir)
+        try {
+            java.util.zip.ZipOutputStream(file.outputStream()).use { zip ->
+                fun entry(path: String, body: String) {
+                    zip.putNextEntry(java.util.zip.ZipEntry(path))
+                    zip.write(body.toByteArray())
+                    zip.closeEntry()
+                }
+                fun image(path: String, width: Int, height: Int, color: Int) {
+                    val bitmap = android.graphics.Bitmap.createBitmap(width,height,android.graphics.Bitmap.Config.ARGB_8888)
+                    val canvas = android.graphics.Canvas(bitmap)
+                    canvas.drawColor(color)
+                    val paint = android.graphics.Paint().apply { this.color = 0xfffaf0d4.toInt() }
+                    canvas.drawCircle(width*.5f, height*.45f, width*.24f, paint)
+                    paint.color = 0xff0c403b.toInt()
+                    canvas.drawRect(width*.4f,height*.40f,width*.6f,height*.50f,paint)
+                    zip.putNextEntry(java.util.zip.ZipEntry(path))
+                    bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,zip)
+                    zip.closeEntry()
+                    bitmap.recycle()
+                }
+                entry("META-INF/container.xml","""<container><rootfiles><rootfile full-path="OPS/book.opf"/></rootfiles></container>""")
+                entry("OPS/book.opf","""<package><metadata><title>绘本</title></metadata><manifest>
+                    <item id="c" href="text/ch.xhtml" media-type="application/xhtml+xml"/>
+                    <item id="d" href="tall.png" media-type="image/png"/>
+                    </manifest><spine><itemref idref="c"/><itemref idref="d"/></spine></package>""")
+                val head = if(mixed) "<h1>第一章</h1><p>雨过天青，远山浮现。</p>" else ""
+                val tail = if(mixed) "<p>林梢最后一束光。</p>" else ""
+                entry("OPS/text/ch.xhtml","""<html><body>$head<p><img src="../a%20b.png"/></p>$tail
+                    <svg xmlns:xlink="http://www.w3.org/1999/xlink"><image xlink:href="../tall.png"/></svg>
+                    <img src="../a%20b.png"/><img src="https://example.org/private.jpg"/><img src="missing.png"/>
+                    </body></html>""")
+                image("OPS/a b.png",720,480,0xffcb653b.toInt())
+                image("OPS/tall.png",480,3600,0xff388995.toInt())
+            }
+            val done = CountDownLatch(1)
+            val meta = Books.importEpub(ctx,android.net.Uri.fromFile(file),file.name,object:Books.ImportCallback {
+                override fun onHeadReady(id:String) {}
+                override fun onDone(id:String,ok:Boolean) { done.countDown() }
+            })
+            ids.add(meta.id)
+            assertTrue(done.await(20,TimeUnit.SECONDS))
+            assertTrue(meta.parsed)
+            assertEquals(2,meta.chapterCount)
+            return meta
+        } finally { file.delete() }
+    }
+    @Test fun epubSparseContentsAndReimport() {
+        val file = File.createTempFile("nav-", ".epub", ctx.cacheDir)
+        try {
+            java.util.zip.ZipOutputStream(file.outputStream()).use { zip ->
+                fun add(path: String, body: String) {
+                    zip.putNextEntry(java.util.zip.ZipEntry(path))
+                    zip.write(body.toByteArray())
+                    zip.closeEntry()
+                }
+                add("META-INF/container.xml","""<container><rootfile full-path="O/p.opf"/></container>""")
+                add("O/p.opf","""<package><metadata><title>阅读测试</title></metadata><manifest>
+                    <item id="ncx" href="N/toc.ncx" media-type="application/x-dtbncx+xml"/>
+                    <item id="a" href="a.xhtml"/><item id="b" href="b.xhtml"/><item id="c" href="c.xhtml"/>
+                    </manifest><spine toc="ncx"><itemref idref="a"/><itemref idref="b"/><itemref idref="c"/></spine></package>""")
+                add("O/N/toc.ncx","""<ncx><navMap><navPoint><navLabel><text>开篇</text></navLabel><content src="../a.xhtml"/>
+                    <navPoint><navLabel><text>23</text></navLabel><content src="../c.xhtml#here"/></navPoint>
+                    </navPoint></navMap></ncx>""")
+                add("O/a.xhtml","""<title>内部标题</title><p>风停了。</p><p>雨也停了。</p>""")
+                add("O/b.xhtml","""<title>开篇</title><p>鸟飞了。</p><p>水面平静。</p>""")
+                add("O/c.xhtml","""<p id="here">船到了。</p>""")
+            }
+            fun read(): Books.Handle {
+                val done=CountDownLatch(1)
+                var id=""
+                Books.importEpub(ctx,android.net.Uri.fromFile(file),file.name,object:Books.ImportCallback {
+                    override fun onHeadReady(id:String) {}
+                    override fun onDone(book:String,ok:Boolean) { if (ok) id=book; done.countDown() }
+                })
+                assertTrue(done.await(20,TimeUnit.SECONDS))
+                ids.add(id)
+                return Books.open(ctx,id)!!
+            }
+            val h=read()
+            assertEquals(listOf(0,2),h.catalogue)
+            assertEquals(listOf("开篇","23"),h.catalogue.map { h.chapters[it].title })
+            assertEquals("风停了。\n雨也停了。",h.chapterText(0))
+            assertEquals("鸟飞了。\n水面平静。",h.chapterText(1))
+            assertFalse(h.chapters[1].showHeading)
+            assertEquals(2,h.adjacent(1,1))
+            assertEquals(0,h.adjacent(2,-1))
+            val mark=ReaderBookmark(chapter=1,offset=5,title="开篇",quote="水面",note="保留")
+            val id=h.meta.id
+            Prefs.get(ctx).saveBookmark(id,mark)
+            Prefs.get(ctx).writeProgress(id,1,0,0.4f,5,-4,true)
+            h.close()
+            val reread=read()
+            assertEquals(id,reread.meta.id)
+            assertEquals(5,reread.savedAnchor!!.primaryCharOffset)
+            assertEquals(mark,Prefs.get(ctx).bookmarks(id).single())
+            reread.close()
+        } finally { file.delete() }
+    }
+    @Test fun epubMixedOrderAndScroll() {
+        val m = illustratedBook(true)
+        val h = Books.open(ctx,m.id)!!
+        assertEquals("雨过天青，远山浮现。\n\uFFFC\n林梢最后一束光。\n\uFFFC\n\uFFFC", h.chapterText(0))
+        assertEquals(listOf(1,2,1),h.chapters[0].pictures.map { it.number })
+        assertEquals(2,Books.illustrations(ctx,m.id).listFiles()!!.size)
+        assertEquals(3600,h.chapters[1].pictures.single().height)
+        assertTrue(h.findNext("最后",0,0)!!.charOffsetInChapter > h.chapterText(0).indexOf('\uFFFC'))
+        h.close()
+        val a = launch(m)
+        Thread.sleep(450)
+        screen("epub-mixed")
+        val pixels = instrumentation.uiAutomation.takeScreenshot()
+        assertTrue("First illustration not drawn", (0 until pixels.height step 8).any {
+            pixels.getPixel(pixels.width/4,it) and 0xffffff == 0xcb653b
+        })
+        val view = a.findViewById<ScrollReaderView>(R.id.scrollReader)
+        val py = (0 until pixels.height step 8).first {
+            pixels.getPixel(pixels.width/4,it) and 0xffffff == 0xcb653b
+        }
+        tap(pixels.width/4f,py+16f)
+        until { node("关闭大图") != null }
+        clickText("关闭大图")
+        pixels.recycle()
+        instrumentation.runOnMainSync { view.gotoChapter(1) }
+        Thread.sleep(450)
+        screen("epub-scroll-end")
+        assertTrue(view.isShown)
+    }
+    @Test fun epubMixedReversePaging() {
+        Prefs.get(ctx).pageMode = "rtl"
+        val m = illustratedBook(true)
+        val a = launch(m)
+        val view = a.findViewById<PagedView>(R.id.pagedReader)
+        until { view.isShown && view.pageCount() > 0 }
+        val colors = mutableListOf<Int>()
+        for (page in 0 until view.pageCount()) {
+            instrumentation.runOnMainSync { view.setPage(page) }
+            Thread.sleep(380)
+            screen("epub-rtl-$page")
+            val pixels = instrumentation.uiAutomation.takeScreenshot()
+            for (color in listOf(0xcb653b,0x388995)) {
+                if ((0 until pixels.height step 6).any { y ->
+                    pixels.getPixel(pixels.width/2,y) and 0xffffff == color
+                }) colors.add(color)
+            }
+            pixels.recycle()
+        }
+        assertEquals(listOf(0xcb653b,0x388995,0xcb653b),colors)
+        instrumentation.runOnMainSync { view.turn(true); view.turn(false) }
+        assertEquals(0,view.curChapter)
+        assertEquals(view.pageCount()-1,view.curPage)
+    }
+    @Test fun epubGalleryPagingAndZoom() {
+        Prefs.get(ctx).pageMode = "ltr"
+        val m = illustratedBook(false)
+        val a = launch(m)
+        val view = a.findViewById<PagedView>(R.id.pagedReader)
+        until { view.isShown && view.pageCount() > 0 }
+        assertEquals(3,view.pageCount())
+        val bounds = Rect()
+        instrumentation.runOnMainSync { view.getGlobalVisibleRect(bounds) }
+        Thread.sleep(350)
+        screen("epub-page")
+        tap(bounds.exactCenterX(),bounds.exactCenterY())
+        until { node("关闭大图") != null }
+        screen("epub-viewer")
+        val x=bounds.exactCenterX()
+        val y=bounds.exactCenterY()
+        val start=SystemClock.uptimeMillis()
+        fun send(action:Int, radius:Float, count:Int) {
+            val props=Array(count){ i -> MotionEvent.PointerProperties().apply { id=i; toolType=MotionEvent.TOOL_TYPE_FINGER } }
+            val coords=Array(count){ i -> MotionEvent.PointerCoords().also { it.x=x+(if(i==0) -radius else radius); it.y=y; it.pressure=1f; it.size=1f } }
+            val event=MotionEvent.obtain(start,SystemClock.uptimeMillis(),action,count,props,coords,0,0,1f,1f,0,0,android.view.InputDevice.SOURCE_TOUCHSCREEN,0)
+            assertTrue(instrumentation.uiAutomation.injectInputEvent(event,true))
+            event.recycle()
+        }
+        send(MotionEvent.ACTION_DOWN,45f,1)
+        send(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),45f,2)
+        repeat(12) { send(MotionEvent.ACTION_MOVE,60f+it*12,2); Thread.sleep(18) }
+        send(MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),192f,2)
+        send(MotionEvent.ACTION_UP,192f,1)
+        Thread.sleep(250)
+        screen("epub-pinch")
+        val pinched = instrumentation.uiAutomation.takeScreenshot()
+        assertTrue("Pinch should enlarge picture beyond its original bounds",
+            pinched.getPixel(pinched.width / 2,pinched.height / 4) and 0xffffff != 0)
+        clickText("关闭大图")
+        assertEquals(0,view.curPage)
+        instrumentation.runOnMainSync { view.setPage(1) }
+        Thread.sleep(300)
+        assertEquals(2,view.captureAnchor().primaryCharOffset)
+        screen("epub-tall")
+        instrumentation.runOnMainSync { view.setPage(2) }
+        assertEquals(4,view.captureAnchor().primaryCharOffset)
+        instrumentation.runOnMainSync { view.turn(true) }
+        Thread.sleep(300)
+        assertEquals(1,view.curChapter)
+        assertEquals(1,view.pageCount())
+        screen("epub-direct")
+        instrumentation.runOnMainSync { view.turn(false) }
+        assertEquals(0,view.curChapter)
+        assertEquals(2,view.curPage)
+        instrumentation.runOnMainSync { a.finish() }
+        instrumentation.waitForIdleSync()
+        val reopened = launch(m).findViewById<PagedView>(R.id.pagedReader)
+        assertEquals(2,reopened.curPage)
+    }
     @Test fun testLargeCatalogueSearchCurrentAndOriginalReaderLayout() {
         val m=local(1000); val a=launch(m); menu(); click(R.id.btnCatalog)
         val list=a.findViewById<RecyclerView>(R.id.chapterList)
         assertEquals(1000,list.adapter!!.itemCount); assertTrue(list.childCount<40)
+        assertFalse(a.findViewById<View>(R.id.bottomUi).isShown)
+        instrumentation.runOnMainSync { list.scrollToPosition(999) }
+        instrumentation.waitForIdleSync()
+        until { list.findViewHolderForAdapterPosition(999) != null }
+        val row = list.findViewHolderForAdapterPosition(999)!!.itemView
+        val bounds = Rect()
+        instrumentation.runOnMainSync {
+            assertTrue(row.getGlobalVisibleRect(bounds))
+            assertEquals(row.height,bounds.height())
+        }
+        screen("catalogue-last")
+        click(row)
+        until { Prefs.get(ctx).readProgress(m.id)?.optInt("ci")==999 }
+        menu(); click(R.id.btnCatalog)
         instrumentation.runOnMainSync { a.findViewById<EditText>(R.id.catalogSearch).setText("998") }
         instrumentation.waitForIdleSync(); Thread.sleep(150)
         assertEquals(1,list.adapter!!.itemCount)
         click(list.getChildAt(0)); assertEquals(997,Prefs.get(ctx).readProgress(m.id)!!.getInt("ci"))
-        click(R.id.btnCatalog); click(R.id.catalogCurrent)
+        menu(); click(R.id.btnCatalog); click(R.id.catalogCurrent)
         assertEquals(1000,list.adapter!!.itemCount)
         until { (0 until list.childCount).any { list.getChildAt(it).findViewById<TextView>(R.id.chapterName).text.toString().contains("998") } }
         click(R.id.sortPill)

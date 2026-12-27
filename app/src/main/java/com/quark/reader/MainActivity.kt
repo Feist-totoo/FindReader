@@ -434,7 +434,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(0xff171b1d.toInt()); setTypeface(null, Typeface.BOLD)
         })
         meta.addView(TextView(this).apply {
-            text=m.author.ifBlank { "佚名" }+"  ·  "+m.chapterCount+" 章"
+            text=m.author.ifBlank { "佚名" }+"  ·  "+m.catalogueCount+" 章"
             textSize=13f; setTextColor(0xff64716e.toInt()); maxLines=1
         })
         head.addView(meta)
@@ -452,7 +452,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     "恢复默认封面" -> changeCover(m.id, null)
                     "书籍详情" -> if (m.kind == "online") startActivity(Intent(this@MainActivity, SourceActivity::class.java).putExtra("online_book_id", m.id)) else Toast.makeText(this@MainActivity,
-                        "《${m.title}》\n作者：${m.author}\n${m.kind.uppercase()} · ${m.chapterCount} 章\n约 ${m.totalChars / 10000} 万字", Toast.LENGTH_LONG).show()
+                        "《${m.title}》\n作者：${m.author}\n${m.kind.uppercase()} · ${m.catalogueCount} 章\n约 ${m.totalChars / 10000} 万字", Toast.LENGTH_LONG).show()
                     "移除书籍" -> { Books.removeMeta(this@MainActivity, m.id); refresh() }
                     "下载全书", "继续下载", "下载中" -> OnlineDownloadUi.show(this@MainActivity,m.id)
                     "清除正文缓存" -> androidx.appcompat.app.AlertDialog.Builder(this@MainActivity).setMessage("清除正文缓存？书架、进度、书签和排版保留。").setNegativeButton("取消",null).setPositiveButton("清除") { _,_ -> OnlineBooks.clearCache(this@MainActivity,m.id); Toast.makeText(this@MainActivity,"正文缓存已清除",Toast.LENGTH_SHORT).show() }.show()

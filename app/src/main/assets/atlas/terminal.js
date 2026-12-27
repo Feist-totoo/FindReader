@@ -14,6 +14,8 @@ export function parseCommand(value) {
   if (cmd === "?" || /^help$/i.test(cmd)) return { op: "help" };
   if (/^(ls|clear|next|prev|reboot)$/i.test(cmd))
     return { op: cmd.toLowerCase() };
+  const page = cmd.match(/^ls\s+(\d+)$/i);
+  if (page) return { op: "ls", term: "", page: Number(page[1]) };
   const paged = cmd.match(/^(ls|find\s+(.+?))\s+--page\s+(\d+)$/i);
   if (paged)
     return {
@@ -56,22 +58,31 @@ export function terminal({ stage, books, select, resume }) {
   host.className = "terminal";
   const root = host.attachShadow({ mode: "open" });
   root.innerHTML = `<link rel="stylesheet" href="terminal.css">
+<link rel="stylesheet" href="terminal-quick.css">
 <div id="viewport" role="region" aria-label="书架终端记录" tabindex="-1">
 <main>
   <pre id="banner" role="img" aria-label="FIND READER · 日出与书页" hidden></pre>
-  <div class="identity" hidden><b>觅览</b><span class="path">~/books</span><span class="ready">本地书库</span><span>v1.5.2</span></div>
+  <div class="identity" hidden><b>觅览</b><span class="path">~/books</span><span class="ready">本地书库</span><span>v1.5.6</span></div>
   <div id="tape" role="log" aria-live="polite" aria-relevant="additions"></div>
   <section id="composer" hidden>
     <form class="inputline" autocomplete="off">
       <span class="prompt">❯</span>
       <label class="field"><input aria-label="书架命令" placeholder=" " maxlength="160" enterkeyhint="go" spellcheck="false" autocorrect="off" autocapitalize="off"><span class="idle">输入命令或书名</span></label>
       <button class="submit" type="submit" aria-label="执行命令">↵</button>
+      <span id="range" hidden></span>
     </form>
     <nav class="shortcuts" aria-label="快捷命令">
-      <button data-cmd="ls"><kbd>ls</kbd> 书目</button>
-      <button data-cmd="help"><kbd>?</kbd> 帮助</button>
-      <span class="tip">下滑翻页</span>
-      <button data-cmd="reboot"><kbd>↻</kbd> 重播</button>
+      <button data-cmd="ls" title="跳到书目页码">ls</button>
+      <button data-cmd="find" title="搜索书名或作者">find</button>
+      <button data-cmd="open" title="按书号阅读">open</button>
+      <button data-cmd="help">帮助</button>
+    </nav>
+    <nav id="digits" aria-label="数字键盘" hidden>
+      ${Array.from("1234567890", (n) => `<button data-key="${n}">${n}</button>`).join("")}
+      <button data-key="Backspace" aria-label="退格" title="退格，空白时返回">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9 4h12a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H9L2 12zM12 9l6 6m0-6-6 6"/></svg>
+      </button>
+      <button data-key="Enter">确认</button>
     </nav>
   </section>
 </main>
@@ -86,13 +97,18 @@ export function terminal({ stage, books, select, resume }) {
     identity = $(".identity"),
     composer = $("#composer"),
     field = $("input"),
+    shortcuts = $(".shortcuts"),
+    digits = $("#digits"),
+    range = $("#range"),
+    confirmKey = $('#digits [data-key="Enter"]'),
     jump = $("#return");
   const slow = !matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const pc = !window.NativeShelf;
   const events = new AbortController();
   const opts = { signal: events.signal };
-  $("link").addEventListener("load", resize, opts);
+  for (const link of root.querySelectorAll("link"))
+    link.addEventListener("load", resize, opts);
   let timer,
     hold,
     disposed = false,
@@ -515,7 +531,7 @@ export function terminal({ stage, books, select, resume }) {
       table = el(box, "div", "guide");
     for (const [name, intro] of [
       ["ls", "回到全部书目"],
-      ["ls --page 3", "列出第 3 页"],
+      ["ls 3", "列出第 3 页"],
       ["next / prev", "翻到下一页或上一页"],
       ["find 刘慈欣", "按书名或作者检索"],
       ["open 02", "阅读 02 号书"],
@@ -583,16 +599,6 @@ export function terminal({ stage, books, select, resume }) {
   function ready() {
     composer.hidden = false;
     busy = false;
-    $(".tip").textContent =
-      lastPage() === 1
-        ? ""
-        : pc
-          ? "↑ ↓ 翻页"
-          : current === lastPage()
-            ? "上滑返回"
-            : current === 1
-              ? "下滑翻页"
-              : "↓ 下页  ↑ 上页";
     markEnd();
     tail();
   }
@@ -607,6 +613,7 @@ export function terminal({ stage, books, select, resume }) {
     const reserve = composer.hidden ? 0 : composer.offsetHeight;
     field.blur();
     composer.hidden = true;
+    if (!digits.hidden) setPad("");
     const entry = nextEntry();
     if (reserve) entry.style.minHeight = reserve + "px";
     field.value = "";
@@ -683,10 +690,66 @@ export function terminal({ stage, books, select, resume }) {
     if (!busy && cmd) void issue(cmd, auto);
   }
   function turn(d) {
-    if (busy || !scope.length) return;
+    if (busy || !scope.length || !digits.hidden) return;
     const n = current + d;
     if (n > 0 && n <= lastPage()) run(listCmd(n));
   }
+
+  // Keep the command visible in the normal prompt. The numeric pad owns the
+  // input while open, so a tap never brings up a second keyboard on Android.
+  function setPad(op) {
+    digits.hidden = range.hidden = !op;
+    shortcuts.hidden = $(".submit").hidden = field.readOnly = !!op;
+    field.inputMode = op ? "none" : "text";
+    field.value = op ? op + " " : "";
+    if (!op) {
+      field.removeAttribute("aria-describedby");
+      return;
+    }
+    const total = books.length;
+    range.textContent = !total
+      ? "书架为空"
+      : op === "ls"
+        ? "页码 1–" + Math.ceil(total / per)
+        : "书号 1–" + total;
+    field.setAttribute("aria-describedby", "range");
+    confirmKey.disabled = op === "open";
+  }
+  function shortcut(op) {
+    if (op === "help") return run("help");
+    if (op === "find") field.value = "find ";
+    else setPad(op);
+    follow = true;
+    field.focus({ preventScroll: true });
+    field.setSelectionRange(field.value.length, field.value.length);
+    log.scrollTop = log.scrollHeight;
+  }
+  function closePad() {
+    field.blur();
+    setPad("");
+  }
+  function padKey(key, repeat = false) {
+    if (key === "Enter") {
+      if (!repeat && !confirmKey.disabled) run(field.value, false);
+      return;
+    }
+    if (key === "Backspace") {
+      if (field.value.endsWith(" ")) {
+        if (!repeat) closePad();
+        return;
+      }
+      field.value = field.value.slice(0, -1);
+    } else if (/^\d$/.test(key) && field.value.length < field.maxLength) {
+      field.value += key;
+    } else if (key === "Escape") return closePad();
+    confirmKey.disabled = field.value === "open ";
+  }
+  digits.onclick = (event) => {
+    const b = event.target.closest("[data-key]");
+    if (!b || b.disabled || busy || digits.hidden) return;
+    padKey(b.dataset.key);
+    if (event.detail && !digits.hidden) field.focus({ preventScroll: true });
+  };
   let suppressClickUntil = 0;
   log.addEventListener("click", (event) => {
     const b = event.target.closest("[data-cmd]");
@@ -695,16 +758,25 @@ export function terminal({ stage, books, select, resume }) {
       event.preventDefault();
       return;
     }
-    run(b.dataset.cmd);
+    if (shortcuts.contains(b)) shortcut(b.dataset.cmd);
+    else run(b.dataset.cmd);
   });
   composer.querySelector("form").onsubmit = (event) => {
     event.preventDefault();
+    if (!digits.hidden) return padKey("Enter");
     const cmd = field.value.trim();
     if (cmd) run(cmd, false);
     else turn(1);
   };
   field.addEventListener("keydown", (e) => {
     if (e.isComposing) return;
+    if (!digits.hidden) {
+      if (e.key !== "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        e.preventDefault();
+        padKey(e.key, e.repeat);
+      }
+      return;
+    }
     if (e.key === "Escape") {
       field.value = "";
       field.blur();
@@ -738,6 +810,11 @@ export function terminal({ stage, books, select, resume }) {
       (e.key === "Enter" || e.key === " ")
     )
       return false;
+    if (!digits.hidden) {
+      if (e.key === "Tab") return false;
+      padKey(e.key, e.repeat);
+      return true;
+    }
     if (["ArrowDown", "ArrowRight", "PageDown", "Enter", " "].includes(e.key)) {
       if (!e.repeat) turn(1);
     } else if (["ArrowUp", "ArrowLeft", "PageUp"].includes(e.key)) {
@@ -761,7 +838,8 @@ export function terminal({ stage, books, select, resume }) {
   log.addEventListener(
     "wheel",
     (e) => {
-      if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      if (!digits.hidden || e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY))
+        return;
       const now = performance.now();
       if (now - wheelTime > 225) {
         wheelSum = 0;
@@ -795,6 +873,7 @@ export function terminal({ stage, books, select, resume }) {
       (latestList && target.closest(".entry") === latestList);
     if (
       busy ||
+      !digits.hidden ||
       (!onList && tape.childElementCount !== 1) ||
       target.closest(".pages,#composer,.identity,button:not(.book)") ||
       endGap() > 5 ||
@@ -948,6 +1027,10 @@ export function terminal({ stage, books, select, resume }) {
     step: turn,
     enter: () => turn(1),
     back() {
+      if (!digits.hidden) {
+        closePad();
+        return true;
+      }
       if (root.activeElement === field) {
         field.blur();
         return true;

@@ -62,7 +62,11 @@ object Books {
         return isChapterTitleLine(trimmed) || SUB_HEADING_RE.matches(trimmed)
     }
 
-    class Chapter(val title: String, val offset: Long, val len: Int)
+    class Chapter(val title: String, val offset: Long, val len: Int, val pictures: List<EpubPicture> = emptyList(),
+                  val showHeading: Boolean = true) {
+        val displayHeading get() = if (showHeading) title else ""
+        fun isGallery(text: String) = pictures.isNotEmpty() && text.all { it.isWhitespace() || it == '\uFFFC' }
+    }
 
     class SearchHit(val chapterIndex: Int, val charOffsetInChapter: Int, val matchLength: Int, val snippet: String)
 
@@ -71,6 +75,16 @@ object Books {
         var kind: String, var totalChars: Long, var chapterCount: Int,
         var parsed: Boolean, var addedAt: Long,
     ) {
+        // Storage can be replaced atomically without changing the public book ID.
+        var storageId = id
+        var epubDigest = ""
+        var toc = emptyList<Int>()
+        val catalogueCount get() = toc.size.takeIf { it > 0 } ?: chapterCount
+        fun catalogueIndex(ci: Int): Int {
+            if (toc.isEmpty()) return ci
+            val i = toc.binarySearch(ci)
+            return if (i >= 0) i else (-i - 2).coerceAtLeast(0)
+        }
         var lastCi = 0
         var lastRatio = 0f
         var lastCharOffset = -1
@@ -80,6 +94,11 @@ object Books {
             .put("parsed", parsed).put("added", addedAt)
             .put("ci", lastCi).put("ratio", lastRatio.toDouble())
             .put("charOffset", lastCharOffset)
+            .apply {
+                if (storageId != id) put("storageId", storageId)
+                if (epubDigest.isNotEmpty()) put("epubDigest", epubDigest)
+                if (toc.isNotEmpty()) put("toc", JSONArray(toc))
+            }
 
         companion object {
             fun fromJSON(o: JSONObject) = Meta(
@@ -87,6 +106,11 @@ object Books {
                 o.optString("author"), o.optString("kind", "txt"), o.optLong("total"),
                 o.optInt("chapters"), o.optBoolean("parsed", true), o.optLong("added")
             ).apply {
+                storageId = o.optString("storageId").takeIf { it.matches(Regex("[0-9a-f-]{36}")) } ?: id
+                epubDigest = o.optString("epubDigest")
+                o.optJSONArray("toc")?.let { a ->
+                    toc = (0 until a.length()).map { a.optInt(it, -1) }.filter { it in 0 until chapterCount }.distinct().sorted()
+                }
                 lastCi = o.optInt("ci", 0)
                 lastRatio = o.optDouble("ratio", 0.0).toFloat()
                 lastCharOffset = o.optInt("charOffset", -1)
@@ -95,10 +119,16 @@ object Books {
     }
 
     class Handle(private val ctx: Context, val meta: Meta) {
-        val file = File(dirBooks(ctx), meta.id + ".txt")
+        val file = File(dirBooks(ctx), meta.storageId + ".txt")
         private var raf: RandomAccessFile? = null
         var chapters: MutableList<Chapter> = mutableListOf()
             private set
+        val catalogue: List<Int> get() = meta.toc.ifEmpty { chapters.indices.toList() }
+        fun adjacent(ci: Int, delta: Int): Int {
+            if (meta.toc.isEmpty()) return ci + delta
+            val current = meta.catalogueIndex(ci)
+            return meta.toc.getOrNull(if (ci < meta.toc.first() && delta > 0) 0 else current + delta) ?: -1
+        }
         var prefix = longArrayOf(0)
             private set
         var totalChars = 0L
@@ -142,7 +172,7 @@ object Books {
                 prefix = LongArray(chapters.size + 1) { it.toLong() }; totalChars = chapters.size.toLong()
                 return chapters.size
             }
-            val idx = File(dirCache(ctx), meta.id + ".json")
+            val idx = File(dirCache(ctx), meta.storageId + ".json")
             if (!idx.exists()) return chapters.size
             try {
                 val list = mutableListOf<Chapter>()
@@ -235,7 +265,7 @@ object Books {
         private fun buildHit(ci: Int, text: String, idx: Int, len: Int): SearchHit {
             val snipStart = (idx - 12).coerceAtLeast(0)
             val snipEnd = (idx + len + 18).coerceAtMost(text.length)
-            val snippet = text.substring(snipStart, snipEnd).replace("\n", " ")
+            val snippet = text.substring(snipStart, snipEnd).replace("\n", " ").replace("\uFFFC", "〔插图〕")
             return SearchHit(ci, idx, len, snippet)
         }
 
@@ -268,6 +298,7 @@ object Books {
     }
 
     fun dirBooks(ctx: Context) = File(ctx.filesDir, "books").apply { mkdirs() }
+    fun illustrations(ctx: Context, id: String) = File(dirBooks(ctx), "$id.images")
     fun dirCache(ctx: Context) = File(ctx.filesDir, "cache").apply { mkdirs() }
     fun dirCovers(ctx: Context) = File(ctx.filesDir, "covers").apply { mkdirs() }
     fun dirFonts(ctx: Context) = File(ctx.filesDir, "fonts").apply { mkdirs() }
@@ -300,12 +331,21 @@ object Books {
     }
 
     fun removeMeta(ctx: Context, id: String) {
-        synchronized(this) { persistList(ctx, listMeta(ctx).filter { it.id != id }) }
-        File(dirBooks(ctx), "$id.txt").delete()
-        File(dirCache(ctx), "$id.json").delete()
+        val storage = synchronized(this) {
+            val list = listMeta(ctx)
+            persistList(ctx, list.filter { it.id != id })
+            list.firstOrNull { it.id == id }?.storageId ?: id
+        }
+        removeFiles(ctx, storage)
         File(dirCovers(ctx), "$id.img").delete()
         Prefs.get(ctx).clearBookData(id)
         if (id.startsWith("net_")) OnlineBooks.remove(ctx, id)
+    }
+
+    internal fun removeFiles(ctx: Context, storage: String) {
+        File(dirBooks(ctx), "$storage.txt").delete()
+        File(dirCache(ctx), "$storage.json").delete()
+        if (storage.matches(Regex("[0-9a-fA-F-]{36}"))) illustrations(ctx, storage).deleteRecursively()
     }
 
     fun open(ctx: Context, id: String): Handle? =
@@ -426,15 +466,29 @@ object Books {
                         var title = ""
                         var offset = 0L
                         var size = 0
+                        var pictures = emptyList<EpubPicture>()
+                        var showHeading = true
                         json.beginObject()
                         while (json.hasNext()) when (json.nextName()) {
                             "t" -> title = json.nextString()
                             "o" -> offset = json.nextLong()
                             "l" -> size = json.nextInt()
+                            "showHeading" -> showHeading = json.nextBoolean()
+                            "images" -> {
+                                json.beginArray()
+                                pictures = buildList {
+                                    while (json.hasNext()) {
+                                        json.beginArray()
+                                        add(EpubPicture(json.nextInt(), json.nextInt(), json.nextInt(), json.hasNext() && json.nextBoolean()))
+                                        json.endArray()
+                                    }
+                                }
+                                json.endArray()
+                            }
                             else -> json.skipValue()
                         }
                         json.endObject()
-                        emit(Chapter(title, offset, size))
+                        emit(Chapter(title, offset, size, pictures, showHeading))
                     }
                     json.endArray()
                 }
@@ -464,6 +518,7 @@ object Books {
             var ok = true
             try {
                 val tmp = File(ctx.cacheDir, "$id.epub")
+                val digest = java.security.MessageDigest.getInstance("SHA-256")
                 ctx.contentResolver.openInputStream(uri)!!.use { ins ->
                     FileOutputStream(tmp).use { dst ->
                         val buffer = ByteArray(65536)
@@ -473,10 +528,12 @@ object Books {
                             if (n < 0) break
                             bytes += n
                             require(bytes <= 128L * 1024 * 1024) { "EPUB 超过 128 MiB" }
+                            digest.update(buffer,0,n)
                             dst.write(buffer,0,n)
                         }
                     }
                 }
+                meta.epubDigest = android.util.Base64.encodeToString(digest.digest(), android.util.Base64.NO_WRAP)
                 java.util.zip.ZipFile(tmp).use { zip ->
                     var expanded=0L
                     require(zip.size()<=10000)
@@ -500,7 +557,8 @@ object Books {
                     fun resolve(basePath: String, href: String): String {
                         val path = href.substringBefore('#').substringBefore('?')
                         val segments = java.util.ArrayDeque<String>()
-                        for (part in (basePath.substringBeforeLast('/', "") + "/" + Uri.decode(path)).split('/')) {
+                        val folder = if (path.startsWith('/')) "" else basePath.substringBeforeLast('/', "")
+                        for (part in (folder + "/" + Uri.decode(path)).split('/')) {
                             when(part) {
                                 "", "." -> Unit
                                 ".." -> if (segments.isNotEmpty()) segments.removeLast()
@@ -516,7 +574,7 @@ object Books {
                         if (title.isEmpty() && n.nodeName.endsWith("title") && n.parentNode.nodeName.endsWith("metadata")) title = n.textContent.trim()
                         if (author.isEmpty() && n.nodeName.endsWith("creator")) author = n.textContent.trim()
                     }
-                    val manifest = HashMap<String, Triple<String, String, String>>()
+                    val manifest = linkedMapOf<String, Triple<String, String, String>>()
                     for (i in 0 until ndl.length) {
                         val n = ndl.item(i)
                         if (n.nodeName.endsWith("item") && n.parentNode.nodeName.endsWith("manifest"))
@@ -532,42 +590,39 @@ object Books {
                         if (n.nodeName.endsWith("itemref") && n.parentNode.nodeName.endsWith("spine"))
                             spine.add(n.attributes.getNamedItem("idref").nodeValue)
                     }
-                    val titleByHref = HashMap<String, String>()
-                    manifest.values.firstOrNull { it.third.contains("nav") }?.let { nav ->
-                        try {
-                            val navDoc = db.parse(zip.getInputStream(zip.getEntry(nav.first)))
-                            val ndl2 = navDoc.getElementsByTagName("*")
-                            for (i in 0 until ndl2.length) {
-                                val n = ndl2.item(i)
-                                if (n.nodeName.endsWith("a") && n.attributes.getNamedItem("href") != null)
-                                    titleByHref[resolve(nav.first, n.attributes.getNamedItem("href").nodeValue)] = n.textContent.trim()
-                            }
-                        } catch (e: Exception) { }
-                    }
                     val out = File(dirBooks(ctx), "$id.txt")
                     val arr = JSONArray()
                     var off = 0L
+                    if (spine.isEmpty()) {
+                        val docs = manifest.filterValues { "html" in it.second && !it.third.contains("nav") }
+                        spine.addAll(docs.keys.ifEmpty { manifest.filterValues { it.second.startsWith("image/") }.keys })
+                    }
+                    val tocId = opf.getElementsByTagNameNS("*", "spine").item(0)?.attributes?.getNamedItem("toc")?.nodeValue
+                    val starts = EpubContents.read(zip, manifest, tocId, spine.mapNotNull { manifest[it]?.first }.toSet(), ::resolve)
+                    val toc = mutableListOf<Int>()
+                    var group = ""
+                    val images = EpubImages(zip, illustrations(ctx, id), ::resolve)
                     require(spine.size <= 10000)
                     out.outputStream().buffered().use { dst ->
                         for (ref in spine) {
                             val m = manifest[ref] ?: continue
-                            if (!Regex("""x?html|xml""").containsMatchIn(m.second) && !Regex("""\.x?html?$""").containsMatchIn(m.first)) continue
-                            val entry = zip.getEntry(m.first) ?: continue
-                            val document = zip.getInputStream(entry).use { input ->
-                                org.jsoup.Jsoup.parse(input, null, "")
-                            }
-                            document.select("script,style,noscript,nav,svg,iframe").remove()
-                            val body = document.body()
-                            body.select("p,div,li,tr,blockquote,h1,h2,h3,h4,h5,h6").forEach { it.appendText("\n") }
-                            val text = body.wholeText().lineSequence().map { it.trim() }
-                                .filter { it.isNotEmpty() }.joinToString("\n")
+                            val section = images.read(m.first, m.second) ?: continue
+                            val text = section.text
                             if (text.isEmpty()) continue
-                            val heading = body.selectFirst("h1,h2,h3,h4,h5,h6")?.text()?.trim()
-                            val chapterName = titleByHref[m.first]?.takeIf { it.isNotBlank() }
-                                ?: heading?.takeIf { it.isNotBlank() }
-                                ?: text.lineSequence().first().takeIf { it.length <= 50 }
-                                ?: "第"+(arr.length()+1)+"节"
-                            val content = text.removePrefix(chapterName).trimStart().ifBlank { text }
+                            val gallery = section.pictures.isNotEmpty() && text.all { it.isWhitespace() || it == '\uFFFC' }
+                            val label = starts[m.first]
+                            val heading = section.heading?.takeIf { it.isNotBlank() && (text == it || text.startsWith(it + "\n")) }
+                            val name = label ?: heading ?: section.pageTitle.takeIf { it.isNotBlank() && it != title }
+                            if (label != null || starts.isEmpty()) {
+                                toc.add(arr.length())
+                                group = name.orEmpty()
+                            }
+                            val chapterName = name ?: group.ifBlank { if (gallery) "插图 ${arr.length()+1}" else "第${arr.length()+1}节" }
+                            val show = !gallery && (heading != null || label != null || starts.isEmpty() && name != null)
+                            // A short first sentence is still body text. Only strip an actual, repeated heading.
+                            val content = if (heading == chapterName && text != heading)
+                                text.substring(heading.length).trimStart() else text
+                            var imageIndex = 0
                             var pos = 0
                             var part = 1
                             while (pos < content.length) {
@@ -577,11 +632,18 @@ object Books {
                                     if (split > pos + TxtStream.LIMIT/2) end=split+1
                                     if (content[end-1].isHighSurrogate()) end--
                                 }
-                                val bytes = content.substring(pos,end).toByteArray(Charsets.UTF_8)
+                                val chunk = content.substring(pos,end)
+                                val pictures = JSONArray()
+                                repeat(chunk.count { it == '\uFFFC' }) {
+                                    val pic = section.pictures[imageIndex++]
+                                    pictures.put(JSONArray().put(pic.number).put(pic.width).put(pic.height).apply { if (pic.note) put(true) })
+                                }
+                                val bytes = chunk.toByteArray(Charsets.UTF_8)
                                 require(arr.length() < 60000 && off + bytes.size <= 256L*1024*1024)
                                 dst.write(bytes)
-                                arr.put(JSONObject().put("t", if (part == 1) chapterName else "$chapterName · $part")
-                                    .put("o", off).put("l", bytes.size))
+                                arr.put(JSONObject().put("t", chapterName).put("showHeading", show && part == 1)
+                                    .put("o", off).put("l", bytes.size)
+                                    .apply { if (pictures.length() > 0) put("images", pictures) })
                                 off += bytes.size
                                 pos=end
                                 part++
@@ -599,12 +661,13 @@ object Books {
                             .toString()
                     )
                     meta.totalChars = off; meta.chapterCount = arr.length(); meta.parsed = true
-                    upsertMeta(ctx, meta)
+                    meta.toc = toc.takeIf { it.size < arr.length() }.orEmpty()
                 }
-            } catch (e: Exception) { ok = false; removeMeta(ctx,id); Log.e("Books", "importEpub", e) }
+                EpubUpgrade.publish(ctx, meta)
+            } catch (e: Exception) { ok = false; removeFiles(ctx,id); Log.e("Books", "importEpub", e) }
             finally { File(ctx.cacheDir,"$id.epub").delete() }
             val finalOk = ok
-            main.post { cb?.onDone(id, finalOk) }
+            main.post { cb?.onDone(meta.id, finalOk) }
         }
         return meta
     }

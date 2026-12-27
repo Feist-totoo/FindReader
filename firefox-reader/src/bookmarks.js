@@ -11,7 +11,7 @@ globalThis.ReaderBookmarks = function ({
 }) {
   const $ = (id) => document.getElementById(id),
     blocks = (section) =>
-      Array.from(section.querySelectorAll("p,h2,h3,h4,li,pre"));
+      Array.from(section.querySelectorAll("p,h2,h3,h4,li,pre,img.epub-image"));
   let draft, captured;
   function selection() {
     const selected = getSelection();
@@ -124,7 +124,10 @@ globalThis.ReaderBookmarks = function ({
       ) || "";
     editMark({
       ...position,
-      title: section?.querySelector("h2")?.textContent || data.title,
+      title:
+        section?.dataset.title ||
+        section?.querySelector("h2")?.textContent ||
+        data.title,
       note: "",
     });
   }

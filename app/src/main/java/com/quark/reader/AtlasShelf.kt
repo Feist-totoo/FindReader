@@ -97,8 +97,8 @@ internal class AtlasShelf(private val host: MainActivity) : WebView(host), Shelf
         val list = JSONArray()
         for (book in host.books) {
             val json = JSONObject().put("id", book.id).put("title", book.title.ifBlank { book.name })
-                .put("author", book.author).put("kind", book.kind).put("count", book.chapterCount)
-                .put("added", book.addedAt).put("ci", book.lastCi).put("ratio", book.lastRatio)
+                .put("author", book.author).put("kind", book.kind).put("count", book.catalogueCount)
+                .put("added", book.addedAt).put("ci", book.catalogueIndex(book.lastCi)).put("ratio", book.lastRatio)
             val cover = File(Books.dirCovers(context), book.id + ".img")
             if (cover.isFile) {
                 val key = "cover-${android.net.Uri.encode(book.id)}-${cover.lastModified()}-${cover.length()}.jpg"

@@ -1,0 +1,408 @@
+.dialTab,
+.dialPanel {
+  --ink: #f9db9c;
+  --edge: #b7874c;
+  --glass: #21150e;
+  position: absolute;
+  color: var(--ink);
+  touch-action: none;
+}
+.galaxy .dialTab,
+.telescope {
+  --ink: #c6f1ff;
+  --edge: #7eb2ce;
+  --glass: #061227;
+}
+.dialTab {
+  background-color: var(--glass);
+  z-index: 1;
+  top: calc(50% - 34px);
+  left: 0;
+  width: 46px;
+  height: 68px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 7px;
+  background:
+    linear-gradient(125deg, #ffffff19, transparent 60%),
+    color-mix(in srgb, var(--glass) 89%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ink) 46%, transparent);
+  border-left: none;
+  box-shadow:
+    0 3px 19px #0006,
+    inset 0 0 9px #ffdeab17;
+  border-radius: 0 18px 18px 0;
+  cursor: e-resize;
+}
+.dialing ~ header {
+  z-index: 3;
+}
+.dialTab i {
+  width: 6px;
+  height: 6px;
+  border: solid;
+  border-width: 1px 1px 0 0;
+  transform: rotate(45deg);
+}
+.dialTab:disabled,
+.dialing .dialTab,
+.quiet .dialTab,
+.dialing ~ #tools,
+.dialing .starNote {
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+}
+.dialing .dialTab {
+  visibility: visible;
+}
+.dialPanel {
+  --radius: min(35vw, 32vh, 234px);
+  --row: clamp(40px, 7.5vh, 64px);
+  inset: 0;
+  z-index: 2;
+  cursor: ns-resize;
+  background: linear-gradient(90deg, #09060511, #10090665 55%, #09060633);
+}
+.dialRig {
+  height: calc(2 * var(--radius));
+  width: min(100%, 760px);
+  top: 50%;
+  margin-top: calc(-1 * var(--radius));
+  position: absolute;
+  transition: transform 0.32s cubic-bezier(0.2, 0.82, 0.25, 1);
+}
+.dialRig.dragging {
+  transition: none;
+}
+.instrument {
+  position: absolute;
+  width: calc(var(--radius) * 2);
+  height: 100%;
+  left: calc(-1 * var(--radius));
+  background: conic-gradient(
+    from -40deg,
+    #71411e,
+    #ffedb5 14%,
+    #ad7139 23%,
+    #49301c 34%,
+    #dcab65 41%,
+    #ffe5a1 45%,
+    #955d30 52%,
+    #563317,
+    #ffebaa 80%,
+    #5c3318
+  );
+  box-shadow:
+    6px 14px 45px #000a,
+    inset 0 0 2px 1px #fff4bc;
+  border-radius: 50%;
+  padding: calc(0.073 * var(--radius));
+  border: 2px solid #734420;
+}
+.instrument svg {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background:
+    radial-gradient(
+      circle,
+      rgb(255 247 199 / var(--absorb, 0)),
+      transparent 80%
+    ),
+    linear-gradient(150deg, #ffffff25, transparent 38%, #0001 67%, #f9d79013),
+    repeating-radial-gradient(#37221130 0 1px, #0002 1px 2px),
+    radial-gradient(#382515, #180f0a 73%);
+  box-shadow:
+    inset 0 0 20px 6px #000b,
+    0 0 0 1px #f7cd89,
+    0 0 0 3px #5c391e,
+    0 0 0 4px #ffdc88;
+}
+.pocket .instrument:before,
+.pocket .instrument:after {
+  content: "";
+  position: absolute;
+  left: 49%;
+  top: -19%;
+  width: 13%;
+  height: 13%;
+  border: 4px solid #ce994d;
+  box-shadow:
+    0 0 0 1px #694629,
+    inset 0 0 0 1px #ffde96,
+    0 3px 14px #0006;
+  border-radius: 50%;
+}
+.pocket .instrument:after {
+  top: -6.5%;
+  left: 51%;
+  width: 10%;
+  height: 7%;
+  border: 1px solid #755022;
+  border-radius: 30%;
+  background: repeating-linear-gradient(90deg, #fadc91 0 1px, #835527 1px 3px);
+}
+.dialTape {
+  position: absolute;
+  left: calc(var(--radius) + 5px);
+  right: 3%;
+  top: 50%;
+  height: calc(7 * var(--row));
+  transform: translateY(-50%);
+  overflow: hidden;
+  text-align: center;
+  border-radius: 15px;
+  background: linear-gradient(
+    transparent 3%,
+    #150f0cd9 31%,
+    #120d09ed 50%,
+    #150f0cd9 69%,
+    transparent 97%
+  );
+}
+.dialTape small,
+.dialCue {
+  position: absolute;
+  width: 100%;
+  left: 0;
+  font-size: clamp(11px, 2.5vw, 13px);
+  text-align: center;
+  color: var(--ink);
+  text-shadow:
+    0 1px 4px #000,
+    0 0 3px #000;
+  letter-spacing: 0.08em;
+}
+.dialTape small {
+  top: 9%;
+}
+.dialCue {
+  bottom: 9%;
+}
+.dialWindow {
+  height: 100%;
+  clip-path: inset(14.5% 0);
+}
+.telescope .dialWindow {
+  clip-path: inset(29% 0);
+}
+.dialRows {
+  will-change: transform;
+  font:
+    15px/1.3 "Microsoft YaHei",
+    sans-serif;
+  color: #fffef1;
+  text-shadow: 0 2px 4px #0009;
+}
+.dialRows span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  white-space: nowrap;
+  height: var(--row);
+  padding: 0 9px;
+}
+.dialRows span:not(:nth-child(4)) {
+  display: block;
+  text-overflow: ellipsis;
+  line-height: var(--row);
+  opacity: 0.62;
+}
+.dialRows span:nth-child(4) {
+  font-size: clamp(15px, 4.2vw, 20px);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  line-height: 1.2;
+  color: var(--ink);
+}
+.dialRows b {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.dialRows span:is(:first-child, :last-child) {
+  opacity: 0;
+}
+.dialRows span:is(:nth-child(2), :nth-child(6)) {
+  opacity: 0.41;
+}
+.dialTarget {
+  position: absolute;
+  height: var(--row);
+  top: calc(3 * var(--row));
+  left: 0;
+  width: 100%;
+  border-block: 1px solid var(--edge);
+  background: linear-gradient(90deg, #ffeecc05, #fff4d71a, #ffeecc05);
+}
+.dialTarget:focus {
+  outline: none;
+}
+.dialTarget:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+.dialTarget:before,
+.dialTarget:after {
+  content: "";
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  left: 1px;
+  top: calc(50% - 3px);
+  background: var(--ink);
+  transform: rotate(45deg);
+}
+.dialTarget:after {
+  left: auto;
+  right: 1px;
+}
+.dialClose {
+  position: absolute;
+  top: max(90px, 12%);
+  right: max(16px, 4%);
+  width: 44px;
+  height: 44px;
+  font-size: 24px;
+  border-radius: 50%;
+  border: 1px solid #fff4;
+  background: #090a11b3;
+}
+.telescope {
+  --radius: min(47vw, 34vh, 250px);
+  --row: calc(0.255 * var(--radius));
+  background: radial-gradient(ellipse at center, #03142d11, #02051a99);
+}
+.telescope .dialRig {
+  width: 100%;
+}
+.telescope .instrument {
+  left: calc(50% - var(--radius));
+  box-shadow:
+    0 0 68px #608de03b,
+    0 10px 32px #0009;
+  padding: calc(0.065 * var(--radius));
+  background: conic-gradient(
+    #a3bcd4,
+    #384863,
+    #93b2ca,
+    #26334c,
+    #1d2c39,
+    #aecade,
+    #2c3954,
+    #648ca6,
+    #a3bcd4
+  );
+  border-color: #506c83;
+}
+.telescope .dialRig:before {
+  content: "";
+  position: absolute;
+  top: 37%;
+  height: 26%;
+  width: 50%;
+  background:
+    repeating-linear-gradient(90deg, #0002 0 1px, transparent 1px 4px),
+    linear-gradient(#142333, #68839b 21%, #24334b 44%, #0b0f19 89%, #516579);
+}
+.telescope .instrument svg {
+  background:
+    radial-gradient(ellipse at 33% -10%, #b6e9ff45, transparent 50%),
+    radial-gradient(#041021fa 43%, #133058f5 77%, #365a95);
+  box-shadow:
+    inset 0 0 16px 3px #020718,
+    0 0 0 1px #bdd5f1,
+    0 0 0 3px #0d1325,
+    0 0 0 5px #3c4a66;
+}
+.telescope .dialTape {
+  right: auto;
+  left: calc(50% - var(--radius) * 0.61);
+  width: calc(var(--radius) * 1.22);
+  background: none;
+}
+.telescope .dialTarget {
+  border: none;
+  background: none;
+}
+.telescope .dialTarget:before,
+.telescope .dialTarget:after {
+  display: none;
+}
+.telescope .dialTape small {
+  top: 21%;
+}
+.telescope .dialCue {
+  bottom: 21%;
+}
+.telescope .dialRows span:is(:nth-child(2), :nth-child(6)) {
+  opacity: 0;
+}
+.telescope .dialRows span:nth-child(4) {
+  font-size: clamp(13px, calc(var(--radius) * 0.093), 20px);
+}
+.plate.located {
+  background: #482706ed;
+  color: #fffbea;
+  border-radius: 3px;
+  box-shadow:
+    0 0 0 1px #ffe1a0,
+    0 0 18px #ffd47aaa;
+}
+@media (max-height: 540px) {
+  .dialClose {
+    top: 73px;
+    right: 8px;
+  }
+  .pocket .dialTape {
+    max-width: 380px;
+  }
+  .pocket .dialTape small {
+    top: 15%;
+  }
+  .pocket .dialWindow {
+    clip-path: inset(29% 0);
+  }
+  .pocket .dialRows span:nth-child(4) {
+    font-size: 15px;
+  }
+  .pocket .dialCue {
+    bottom: 14%;
+  }
+  .pocket .dialRows span:is(:nth-child(2), :nth-child(6)) {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dialRig {
+    transition: none;
+  }
+}
+
+.pocket {
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgb(9 6 4 / var(--shade, 0.38)) 68%,
+    transparent
+  );
+}
+.pocket.transit {
+  pointer-events: none;
+}
+.pocket .instrument,
+.pocket .dialTape {
+  will-change: transform, opacity;
+}
+.pocket .dialTape {
+  transition: translate 0.2s ease-out;
+}
+.pocket .dragging .dialTape {
+  transition: none;
+}
